@@ -1,0 +1,75 @@
+/* Rolling-box motion adapted from Yusuke Nakaya's "Only CSS: 404 Rolling Box":
+   https://codepen.io/YusukeNakaya/pen/YLPVER
+   Scoped to this page; size, palette, layout and reduced-motion support follow AssetRealm. */
+.not-found {
+  --nf-size: 152px;
+  --nf-half: calc(var(--nf-size) / 2);
+  --nf-face: color-mix(in srgb, var(--card) 84%, transparent);
+  --nf-edge: color-mix(in srgb, var(--brand) 45%, var(--border));
+  --nf-track: color-mix(in srgb, var(--brand) 7%, var(--background));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: 32px 16px 56px;
+  color: var(--foreground);
+  background: var(--background);
+  overflow: hidden;
+}
+.not-found--embedded { min-height: calc(100dvh - 110px); padding: 0 0 40px; background: transparent; }
+.nf-stage { width: min(100%, 800px); height: 350px; flex: none; position: relative; perspective: 1000px; overflow: hidden; }
+.nf-scene { position: absolute; inset: 0; transform: translateY(-42px); }
+.nf-scene, .nf-rail, .nf-world, .nf-forward, .nf-box, .nf-wall { transform-style: preserve-3d; }
+.nf-rail { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; transform: rotateX(-30deg) rotateY(-30deg); }
+.nf-stamp {
+  position: absolute; width: var(--nf-size); height: var(--nf-size);
+  display: flex; justify-content: center; align-items: center;
+  background: var(--nf-track); color: color-mix(in srgb, var(--brand) 75%, var(--foreground));
+  font-family: Impact, "Arial Black", "Segoe UI", sans-serif; font-size: calc(var(--nf-size) * .56); font-weight: 900;
+  animation: nf-stamp-slide 40s calc(var(--stamp-index) * -2s - .3s) linear infinite;
+}
+.nf-world { position: absolute; left: 50%; top: 50%; transform: rotateX(-30deg) rotateY(-30deg); }
+.nf-forward { position: absolute; animation: nf-slide 2s linear infinite; }
+.nf-box { width: var(--nf-size); height: var(--nf-size); transform-origin: 100% 100%; animation: nf-roll 2s cubic-bezier(1, .01, 1, 1) infinite; }
+.nf-wall { position: absolute; width: var(--nf-size); height: var(--nf-size); box-sizing: border-box; background: var(--nf-face); border: 1px solid var(--nf-edge); }
+.nf-wall::before { content: ''; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--brand); font-family: Impact, "Arial Black", "Segoe UI", sans-serif; font-size: calc(var(--nf-size) * .56); font-weight: 900; }
+.nf-wall:nth-child(1) { transform: translateZ(var(--nf-half)); }
+.nf-wall:nth-child(2) { transform: rotateX(180deg) translateZ(var(--nf-half)); }
+.nf-wall:nth-child(3) { transform: rotateX(90deg) translateZ(var(--nf-half)); }
+.nf-wall:nth-child(4) { transform: rotateX(-90deg) translateZ(var(--nf-half)); }
+.nf-wall:nth-child(5) { transform: rotateY(90deg) translateZ(var(--nf-half)); }
+.nf-wall:nth-child(6) { transform: rotateY(-90deg) translateZ(var(--nf-half)); }
+.nf-wall:nth-child(3)::before { transform: rotateX(180deg) rotateZ(90deg) translateZ(-1px); animation: nf-zero-four 4s -2s linear infinite; }
+.nf-wall:nth-child(4)::before { transform: rotateX(180deg) rotateZ(-90deg) translateZ(-1px); animation: nf-zero-four 4s -2s linear infinite; }
+.nf-wall:nth-child(5)::before { transform: rotateX(180deg) translateZ(-1px); animation: nf-zero-four 4s linear infinite; }
+.nf-wall:nth-child(6)::before { transform: rotateX(180deg) rotateZ(180deg) translateZ(-1px); animation: nf-zero-four 4s linear infinite; }
+.nf-message { position: relative; z-index: 1; text-align: center; padding-top: 12px; }
+.nf-error-code { font-size: 12px; font-weight: 600; letter-spacing: 5px; text-indent: 5px; color: var(--brand); margin-bottom: 10px; }
+.nf-message h2 { font-size: 21px; font-weight: 600; letter-spacing: .2px; }
+.nf-message p { font-size: 12px; color: var(--muted-foreground); line-height: 1.8; margin: 10px 0 22px; }
+.nf-home { gap: 7px; min-height: 36px; padding: 0 18px; font-size: 12px; background: var(--brand); color: white; border-radius: var(--radius); }
+.nf-home:hover { background: var(--brand-strong, var(--brand)); }
+.nf-home:focus-visible { outline: 2px solid var(--brand); outline-offset: 4px; }
+@keyframes nf-stamp-slide {
+  from { transform: rotateX(90deg) rotateZ(-90deg) translateZ(calc(-1 * var(--nf-size))) translateY(calc(var(--nf-size) * .65)); }
+  to { transform: rotateX(90deg) rotateZ(-90deg) translateZ(calc(-1 * var(--nf-size))) translateY(calc(var(--nf-size) * -19.35)); }
+}
+@keyframes nf-roll { 0% { transform: rotateZ(0); } 85% { transform: rotateZ(90deg); } 87% { transform: rotateZ(88deg); } 90%, 100% { transform: rotateZ(90deg); } }
+@keyframes nf-slide { from { transform: translateX(0); } to { transform: translateX(calc(-1 * var(--nf-size))); } }
+@keyframes nf-zero-four { 0% { content: '4'; } 100% { content: '0'; } }
+@media (max-width: 600px) {
+  .not-found { --nf-size: 112px; padding: 20px 0 40px; }
+  .not-found--embedded { min-height: calc(100dvh - 105px); padding-top: 0; }
+  .nf-stage { height: 270px; }
+  .nf-scene { transform: translateY(-32px); }
+  .nf-message h2 { font-size: 19px; }
+  .nf-message p { font-size: 11px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nf-scene *, .nf-scene *::before { animation: none !important; }
+  .nf-stamp { display: none; }
+  .nf-stamp:nth-child(-n+4) { display: flex; transform: rotateX(90deg) rotateZ(-90deg) translateZ(calc(-1 * var(--nf-size))) translateY(calc(var(--nf-size) * (.65 - var(--stamp-index)))); }
+  .nf-wall:nth-child(3)::before, .nf-wall:nth-child(4)::before { content: '4'; }
+  .nf-wall:nth-child(5)::before, .nf-wall:nth-child(6)::before { content: '0'; }
+}

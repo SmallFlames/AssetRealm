@@ -1,0 +1,10 @@
+# 密钥不进镜像：compose 用 env_file 在运行时挂进来
+.env
+.env.example
+logs/
+__pycache__/
+*.pyc
+.venv/
+venv/
+# 一次性对账/取证脚本，运行期没人 import
+tools/

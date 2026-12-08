@@ -1,0 +1,41 @@
+/* Host access uses the same table, form and theme primitives as network management. */
+.host-page .host-access-note { display: flex; align-items: flex-start; gap: 8px; margin: 0 20px 16px; color: var(--muted-foreground); font-size: 12px; line-height: 1.7; }
+.host-access-note > svg { width: 15px; height: 15px; flex: none; margin-top: 3px; }
+.host-access-note code { font-size: 11px; }
+.host-page .host-table { min-width: 1060px; }
+.host-table th, .host-table td { padding-inline: 12px; }
+.host-name, .host-note { display: block; max-width: 176px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.host-name { font-weight: 600; }
+.host-endpoint { display: block; max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
+.host-account { display: block; max-width: 145px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.host-connection { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+.host-status { gap: 6px; font-size: 11px; font-weight: 500; color: var(--host-status-color, var(--muted-foreground)); background: color-mix(in srgb, var(--host-status-color, var(--muted-foreground)) 9%, var(--card)); border-color: color-mix(in srgb, var(--host-status-color, var(--muted-foreground)) 22%, var(--border)); }
+.host-status--connected { --host-status-color: var(--color-emerald-600); }
+.host-status--failed { --host-status-color: var(--destructive); }
+.host-status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.host-connection-error { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--destructive); font-size: 11px; }
+.host-resource { font-weight: 600; font-variant-numeric: tabular-nums; }
+.host-resource small { color: var(--muted-foreground); font-size: 11px; font-weight: 400; }
+.host-probe-time { font-size: 12px; font-variant-numeric: tabular-nums; }
+.host-table .network-actions { min-width: 210px; }
+.host-test-trigger { display: inline-flex; }
+.host-table .host-test-button { width: auto; height: 30px; padding-inline: 10px; margin-right: 4px; font-size: 12px; }
+.host-table .host-delete { color: var(--destructive); }
+.host-table .host-delete:hover { background: color-mix(in srgb, var(--destructive) 9%, var(--card)); }
+.host-page [tabindex="0"]:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; border-radius: 3px; }
+.host-dialog [data-slot="dialog-title"], .host-dialog [data-slot="alert-dialog-title"] { overflow-wrap: anywhere; }
+.host-probe-panel { padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: color-mix(in srgb, var(--muted) 35%, var(--card)); }
+.host-probe-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.host-probe-heading strong { font-size: 12px; font-weight: 500; }
+.host-probe-heading button { flex: none; font-size: 12px; }
+.host-probe-result { display: flex; align-items: flex-start; gap: 7px; margin-top: 10px; font-size: 12px; line-height: 1.7; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.host-probe-result svg { flex: none; width: 15px; height: 15px; margin-top: 3px; }
+.host-probe-result--ok { color: var(--color-emerald-600); }
+.host-probe-result--fail { color: var(--destructive); }
+.host-probe-result--testing { color: var(--brand); }
+.host-dialog .network-form-grid { align-items: start; }
+@media (max-width: 639px) {
+  .host-page .host-access-note { margin: 0 14px 14px; }
+  .host-page .network-panel-heading { flex-wrap: wrap; }
+  .host-page .network-panel-heading > button { margin-left: auto; }
+}

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+test-results/
+logs/
+.env
+.env.*
+*.tsbuildinfo
+.qoder-sites/
+.qoder-sites.json
+Dockerfile

@@ -1,0 +1,16 @@
+**
+!backend/
+!backend/app/
+!backend/app/**
+backend/app/**/__pycache__/
+backend/app/**/*.pyc
+!backend/sql/
+!backend/sql/**
+!backend/requirements.txt
+!backend/supervisord.conf
+!backend/docker-entrypoint.sh
+!backend/Dockerfile
+!mail_templates/
+!mail_templates/*.html
+!brand/
+!brand/AssetRealm_ZB_transparent.png

@@ -1,0 +1,121 @@
+# 资界 AssetRealm —— 一条命令起全套：
+#
+#   docker compose up -d --build
+#
+# 不需要任何前置配置：口令、密钥、账号、端口都有默认值；密钥第一次启动自动生成并落卷。
+# 要改默认值就 cp .env.example .env（全部可选，见该文件注释）。
+#
+#   docker compose ps                     三个服务应全是 running/healthy
+#   docker compose logs -f backend        API 与排程的日志都在这里（含启动自检）
+#   docker compose down                  停止（数据留在 ./data 里，不删）
+#   rm -rf ./data/mysql                  库彻底重来（不可恢复）—— bind mount 下 down -v 不删数据
+#
+# 持久化都落在 compose 文件所在目录的 ./data/ 下（从项目根目录执行命令时就是当前目录）：
+#   ./data/mysql      MySQL 数据目录
+#   ./data/secrets    自动生成的 JWT_SECRET / PVE_ENC_KEY
+# 备份/迁移就是把 ./data 拷走。SELinux 强制的机器上给两条挂载加 :Z
+
+name: assetrealm
+
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      # 服务器默认时区钉在东八区；后端每条连接另有 SET time_zone（DB_TZ），两边一致
+      - --default-time-zone=+08:00
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change-me-root}
+      # 库与业务账号由镜像首启创建；后端 ensure_database() 探测到库已存在就不动它
+      MYSQL_DATABASE: ${DB_NAME:-assetrealm}
+      MYSQL_USER: ${DB_USER:-app}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-change-me-db}
+    volumes:
+      # 数据目录落在宿主机 ./data/mysql：mysql 镜像的 entrypoint 会自己把属主改成 mysql
+      - ./data/mysql:/var/lib/mysql
+    # 只有 backend 走内网连它，默认不对宿主机暴露 3306。
+    # 要在宿主机用 mysql 客户端时放开：ports: ["127.0.0.1:3306:3306"]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 40s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: assetrealm-backend:local
+    restart: unless-stopped
+    environment:
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_NAME: ${DB_NAME:-assetrealm}
+      DB_USER: ${DB_USER:-app}
+      DB_PASSWORD: ${DB_PASSWORD:-change-me-db}
+      DB_TZ: ${DB_TZ:-+08:00}
+      DB_POOL_SIZE: "8"
+      # 容器里必须听 0.0.0.0
+      API_HOST: 0.0.0.0
+      API_PORT: "8000"
+      ASSETREALM_PUBLIC_URL: ${ASSETREALM_PUBLIC_URL:-}
+      NOTIFY_MAIL_CONCURRENCY: ${NOTIFY_MAIL_CONCURRENCY:-2}
+      NOTIFY_MAIL_PER_MINUTE: ${NOTIFY_MAIL_PER_MINUTE:-30}
+      NOTIFY_TODO_WINDOW_SECONDS: ${NOTIFY_TODO_WINDOW_SECONDS:-45}
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-change-me-admin}
+      ADMIN_DISPLAY: ${ADMIN_DISPLAY:-系统管理员}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.invalid}
+      BUILTIN_TEAM: ${BUILTIN_TEAM:-系统管理组}
+      JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-720}
+      # 空值 = 首次启动自动生成并存进 app-secrets 卷；迁旧库时用旧的值覆盖这里
+      JWT_SECRET: ${JWT_SECRET:-}
+      PVE_ENC_KEY: ${PVE_ENC_KEY:-}
+      SSH_ENABLED: ${SSH_ENABLED:-1}
+      SSH_PORT: ${SSH_PORT:-22}
+      SSH_HOST_KEYS: ${SSH_HOST_KEYS:-}
+      SCHEDULER_TZ: ${SCHEDULER_TZ:-Asia/Shanghai}
+    depends_on:
+      mysql:
+        condition: service_healthy
+    volumes:
+      # 自动生成的 JWT_SECRET / PVE_ENC_KEY 落在这里，容器重建不丢；
+      # entrypoint 以 root 起步，会先把 ./data/secrets 的属主改成业务账号再降权
+      - ./data/secrets:/data
+    # 日志只走 docker（supervisord 把两只进程的 stdout 汇到容器输出），
+    # 不挂日志卷：老卷可能属 root，业务账号写不进去就是「怎么也起不来」的又一种
+    # ping 是 scan.py 起的外部命令；bridge 网络里 arp 表只有 docker 自己那条网桥，
+    # 要扫现场网段得换 host 网络（见 .env.example 末尾那段）
+    cap_add:
+      - NET_RAW
+    # 容器内是 supervisord：SIGTERM 后它有 900 秒等排程把起跑的那一轮收尾
+    stop_grace_period: 900s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  frontend:
+    build:
+      context: ./frontend
+    image: assetrealm-frontend:local
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

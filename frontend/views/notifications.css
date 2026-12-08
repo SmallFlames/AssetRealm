@@ -1,0 +1,49 @@
+/* Typography only: preserve the existing overview, list/aside grid and sticky behavior. */
+.notification-center .notification-overview-title { font-size: 20px; line-height: 28px; font-weight: 650; letter-spacing: -.3px; color: var(--foreground); }
+.notification-center .notification-overview-description { font-size: 13px; line-height: 22px; color: var(--muted-foreground); }
+.notification-center .notification-unread-count { font-size: 12px; line-height: 18px; font-weight: 600; }
+.notification-center .notification-summary-metric { min-width: 100px; padding-left: 20px; border-left: 1px solid var(--border); }
+.notification-center .notification-summary-metric:first-child { padding-left: 0; border-left: 0; }
+.notification-center .notification-summary-value { font-size: 32px; line-height: 36px; font-weight: 650; letter-spacing: -.5px; }
+.notification-center .notification-summary-label { margin-top: 5px; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--color-slate-700); }
+.notification-center .notification-filter { font-size: 13px; line-height: 20px; font-weight: 500; }
+.notification-center .notification-filter[aria-pressed="true"] { font-weight: 600; color: var(--brand); }
+.notification-center .notification-filter-count { font-size: 11px; }
+.notification-center .notification-result-count { font-size: 12px; color: var(--muted-foreground); }
+.notification-center .notification-title { font-size: 16px; line-height: 24px; font-weight: 650; color: var(--foreground); }
+.notification-center .notification-item[data-unread="false"] .notification-title { font-weight: 550; color: var(--color-slate-700); }
+.notification-center .notification-detail { font-size: 14px; line-height: 24px; color: var(--color-slate-600); overflow-wrap: anywhere; }
+.notification-center .notification-time { font-size: 12px; line-height: 20px; color: var(--muted-foreground); }
+.notification-center .notification-kind, .notification-center .notification-target { max-width: 100%; font-size: 12px; line-height: 18px; font-weight: 500; overflow-wrap: anywhere; }
+.notification-center .notification-channel-label { font-size: 12px; line-height: 18px; color: var(--muted-foreground); }
+.notification-center .notification-read-action { font-size: 12px; line-height: 18px; font-weight: 500; color: var(--brand); }
+.notification-center .notification-aside-title { font-size: 15px; line-height: 22px; font-weight: 650; color: var(--foreground); }
+.notification-center .notification-priority-label { font-size: 13px; font-weight: 500; }
+.notification-center .notification-priority-value { font-size: 15px; line-height: 22px; font-weight: 650; }
+.notification-center .notification-channel-description { font-size: 12px; line-height: 21px; color: var(--muted-foreground); }
+.notification-center .notification-channel-row { font-size: 13px; line-height: 20px; }
+.notification-center .notification-channel-row > span:last-child { font-size: 12px; }
+.notification-drawer-heading { font-size: 13px; font-weight: 650; color: var(--foreground); }
+.notification-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; }
+.notification-detail-grid dt { font-size: 11px; color: var(--muted-foreground); }
+.notification-detail-grid dd { margin-top: 3px; overflow-wrap: anywhere; font-size: 13px; font-weight: 550; color: var(--foreground); }
+.notification-timeline { margin-left: 5px; border-left: 1px solid var(--border); }
+.notification-timeline li { position: relative; display: grid; gap: 4px; padding: 0 0 16px 18px; }
+.notification-timeline li:last-child { padding-bottom: 0; }
+.notification-timeline-dot { position: absolute; top: 5px; left: -4px; width: 7px; height: 7px; border-radius: 999px; background: var(--brand); box-shadow: 0 0 0 3px var(--card); }
+.notification-reminder-dot-current::before { content: ""; position: absolute; inset: -2px; border-radius: 50%; background: var(--brand); opacity: .35; pointer-events: none; animation: notification-reminder-radar 2s ease-out infinite; }
+@keyframes notification-reminder-radar { 0% { transform: scale(1); opacity: .35; } 75%, 100% { transform: scale(2.3); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .notification-reminder-dot-current::before { animation: none; opacity: 0; } }
+@media (max-width: 1023px) {
+  .notification-center .notification-metrics { gap: 16px; }
+  .notification-center .notification-summary-metric { min-width: 72px; padding-left: 16px; }
+  .notification-center .notification-summary-metric:first-child { padding-left: 0; }
+}
+@media (max-width: 480px) {
+  .notification-center .notification-metrics { gap: 12px; }
+  .notification-center .notification-summary-metric { min-width: 62px; padding-left: 12px; }
+  .notification-center .notification-summary-value { font-size: 28px; line-height: 32px; }
+  .notification-center .notification-summary-label { font-size: 12px; line-height: 18px; }
+  .notification-center .notification-title { font-size: 15px; line-height: 23px; }
+  .notification-detail-grid { grid-template-columns: 1fr; }
+}

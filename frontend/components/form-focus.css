@@ -1,0 +1,35 @@
+/* One focus treatment for standalone fields and composite field frames.
+   Important declarations intentionally override legacy page-specific rings. */
+:root {
+  --field-focus-color: var(--brand-ring);
+  --action-enable: #059669;
+  --action-disable: #b45309;
+}
+:root[data-theme="dark"] { --action-enable: #34d399; --action-disable: #fbbf24; }
+:is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"], [type="button"], [type="submit"], [type="reset"]), textarea):focus:not(:disabled),
+:is([data-input-frame], [data-slot="input-group"], [data-slot="combobox-chips"]):focus-within {
+  border-color: var(--field-focus-color) !important;
+  outline: 1px solid var(--field-focus-color) !important;
+  outline-offset: -1px !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--field-focus-color) 18%, transparent) !important;
+}
+:is(input, textarea)[aria-invalid="true"],
+:is([data-input-frame], [data-slot="input-group"], [data-slot="combobox-chips"]):has([aria-invalid="true"]) {
+  --field-focus-color: var(--destructive);
+}
+/* A compound field owns the focus outline; its inner editor never draws another. */
+:is([data-input-frame], [data-slot="input-group"], [data-slot="combobox-chips"]) :is(input, textarea):focus:not(:disabled) {
+  border-color: transparent !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+.status-action-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: none; }
+.status-action-icon svg { width: 100%; height: 100%; }
+.status-action-icon[data-action="enable"] { color: var(--action-enable); }
+.status-action-icon[data-action="disable"] { color: var(--action-disable); }
+.status-action-icon[data-action="busy"] { color: var(--muted-foreground); }
+.status-action-symbol { animation: status-action-in 160ms ease-out; }
+.status-action-spinner { animation: status-action-spin .8s linear infinite; }
+@keyframes status-action-in { from { opacity: .4; transform: scale(.85); } to { opacity: 1; transform: scale(1); } }
+@keyframes status-action-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .status-action-symbol, .status-action-spinner { animation: none; } }

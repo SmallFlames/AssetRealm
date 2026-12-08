@@ -1,0 +1,16 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+PyMySQL>=1.1
+PyJWT>=2.8
+cryptography>=42.0
+httpx>=0.27
+bcrypt>=4.0,<4.1
+APScheduler>=3.10
+python-dotenv>=1.0
+# 排程时区：Windows 上 zoneinfo 没有系统时区库，必须靠这个包；Linux 生产机自带
+# /usr/share/zoneinfo，装着也不冲突。实测版本 2026.5（此前只是被间接依赖带进来的）
+tzdata>=2024.1
+# 物理机硬件采集（整机型号/网卡速率）走 SSH 读 sysfs；实测版本 5.0.0
+paramiko>=5.0
+# 用户档案批量导入：模板生成与 xlsx 解析；实测版本 3.1.2
+openpyxl>=3.1
