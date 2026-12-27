@@ -16,8 +16,6 @@ AssetRealm 是面向企业的资产管理平台，围绕 Proxmox VE 虚拟机和
 
 ## 界面预览
 
-以下画面来自当前开发界面，台账使用隔离环境中的虚构示例资产。实际界面可能随版本变化。
-
 <details open>
 <summary>登录</summary>
 
@@ -28,29 +26,41 @@ AssetRealm 是面向企业的资产管理平台，围绕 Proxmox VE 虚拟机和
 <details open>
 <summary>虚拟机台账</summary>
 
-![AssetRealm 虚拟机台账示例](docs/images/inventory.png)
+![虚拟机台账](docs/images/inventory.png)
 
 </details>
 
-## 产品架构
+<details open>
+<summary>地址探测</summary>
 
-```mermaid
-flowchart LR
-    User["用户浏览器"] --> Web
-    subgraph Platform["AssetRealm"]
-        Web["Nginx · Web 界面"] --> API["FastAPI · 业务接口"]
-        Scheduler["排程进程"]
-    end
-    Scheduler <--> DB[("MySQL 数据库")]
-    API <--> DB
-    API --> PVE["Proxmox VE API"]
-    Scheduler --> PVE
-    Scheduler --> Probe["网络与 SSH 探测"]
-    Scheduler --> Mail["SMTP 邮件服务"]
-    API -. "检查正式版本" .-> GitHub["GitHub Releases"]
-```
+![地址资源与可用 IP 池](docs/images/network.png)
 
-完整版将 MySQL 运行在同一容器中，轻量版连接外部 MySQL。排程负责周期采集、探测和通知投递。邮件与版本检查需要相应配置或网络访问。
+![地址扫描结果](docs/images/network-results.png)
+
+</details>
+
+<details open>
+<summary>审计日志</summary>
+
+![多类型审计事件](docs/images/audit.png)
+
+</details>
+
+<details open>
+<summary>回收清单</summary>
+
+![待处置与已闭环的回收记录](docs/images/recycle.png)
+
+</details>
+
+<details open>
+<summary>通知中心</summary>
+
+![通知列表与投递状态](docs/images/notifications.png)
+
+![通知事件详情、邮件记录与时间线](docs/images/notification-detail.png)
+
+</details>
 
 ## Docker 快速开始
 

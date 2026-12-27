@@ -16,8 +16,6 @@ AssetRealm is an enterprise asset management platform for Proxmox VE virtual mac
 
 ## Screenshots
 
-These images show the current development interface. The inventory uses fictional assets created in an isolated environment. The interface may change between versions.
-
 <details open>
 <summary>Sign in</summary>
 
@@ -28,29 +26,41 @@ These images show the current development interface. The inventory uses fictiona
 <details open>
 <summary>Virtual machine inventory</summary>
 
-![AssetRealm inventory with example assets](docs/images/inventory.png)
+![Virtual machine inventory](docs/images/inventory.png)
 
 </details>
 
-## Architecture
+<details open>
+<summary>Address discovery</summary>
 
-```mermaid
-flowchart LR
-    User["Browser"] --> Web
-    subgraph Platform["AssetRealm"]
-        Web["Nginx · Web interface"] --> API["FastAPI · Business API"]
-        Scheduler["Scheduler"]
-    end
-    Scheduler <--> DB[("MySQL database")]
-    API <--> DB
-    API --> PVE["Proxmox VE API"]
-    Scheduler --> PVE
-    Scheduler --> Probe["Network and SSH probes"]
-    Scheduler --> Mail["SMTP service"]
-    API -. "Release checks" .-> GitHub["GitHub Releases"]
-```
+![Address overview and available IP pools](docs/images/network.png)
 
-The full image runs MySQL in the same container. The slim image connects to an external MySQL server. The scheduler runs collection, probes, and notification delivery. Email and release checks require configuration or network access.
+![Address scan results](docs/images/network-results.png)
+
+</details>
+
+<details open>
+<summary>Audit log</summary>
+
+![Audit events across categories](docs/images/audit.png)
+
+</details>
+
+<details open>
+<summary>Asset retirement</summary>
+
+![Pending and completed retirement records](docs/images/recycle.png)
+
+</details>
+
+<details open>
+<summary>Notification center</summary>
+
+![Notification inbox and delivery status](docs/images/notifications.png)
+
+![Notification details, delivery records and event timeline](docs/images/notification-detail.png)
+
+</details>
 
 ## Quick start with Docker
 
