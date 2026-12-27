@@ -54,7 +54,7 @@ The full image runs MySQL in the same container. The slim image connects to an e
 
 ## Quick start with Docker
 
-The image repository is [alrexone/assetrealm](https://hub.docker.com/r/alrexone/assetrealm). **The `1.0.1` and `1.0.1-slim` images below have not yet been published to Docker Hub**. The commands will work after publication. Examples use Docker and a POSIX shell. Replace the example passwords, email address, and database connection details before use.
+The image repository is [alrexone/assetrealm](https://hub.docker.com/r/alrexone/assetrealm). Examples use Docker and a POSIX shell. Replace the example passwords, email address, and database connection details before use.
 
 ### Full image with MySQL
 
@@ -95,7 +95,7 @@ For the full image, back up the `/data` volume as a whole. It contains the datab
 
 ## Release checks
 
-Builds containing the release-check feature check [GitHub Releases](https://github.com/SmallFlames/AssetRealm/releases/latest) after sign-in and show available updates in the sidebar. The existing local 1.0.1 images were built before this feature was added and need rebuilding to include it. The API process caches results for six hours and retries after 15 minutes on a network error. It recognizes stable releases using `1.2.3` or `v1.2.3` tags and does not install updates automatically. Set `ASSETREALM_UPDATE_CHECK=0` and restart the API to disable checks.
+After sign-in, the platform checks [GitHub Releases](https://github.com/SmallFlames/AssetRealm/releases/latest) and shows available updates in the sidebar. The API process caches results for six hours and retries after 15 minutes on a network error. It recognizes stable releases using `1.2.3` or `v1.2.3` tags and does not install updates automatically. Set `ASSETREALM_UPDATE_CHECK=0` and restart the API to disable checks.
 
 ## Development and tests
 

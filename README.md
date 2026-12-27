@@ -54,7 +54,7 @@ flowchart LR
 
 ## Docker 快速开始
 
-镜像仓库为 [alrexone/assetrealm](https://hub.docker.com/r/alrexone/assetrealm)。**下列 `1.0.1` 和 `1.0.1-slim` 镜像尚待发布到 Docker Hub**，发布后即可使用。示例使用 Docker 和 POSIX shell，执行前请替换密码、邮箱和数据库连接信息。
+镜像仓库为 [alrexone/assetrealm](https://hub.docker.com/r/alrexone/assetrealm)。示例使用 Docker 和 POSIX shell，执行前请替换密码、邮箱和数据库连接信息。
 
 ### 完整版：内置 MySQL
 
@@ -95,7 +95,7 @@ docker run -d \
 
 ## 版本检查
 
-包含版本检查功能的构建在登录后会检查 [GitHub 正式版本](https://github.com/SmallFlames/AssetRealm/releases/latest)，发现新版本时在侧边栏提示。本地现有的 1.0.1 镜像构建于此功能加入之前，需要重新构建镜像才能包含它。检查结果在 API 进程内缓存 6 小时，网络异常后 15 分钟重试。仅识别 `1.2.3` 或 `v1.2.3` 格式的正式 Release，不会自动安装更新。设置 `ASSETREALM_UPDATE_CHECK=0` 并重启 API 可以关闭检查。
+平台在登录后会检查 [GitHub 正式版本](https://github.com/SmallFlames/AssetRealm/releases/latest)，发现新版本时在侧边栏提示。检查结果在 API 进程内缓存 6 小时，网络异常后 15 分钟重试。仅识别 `1.2.3` 或 `v1.2.3` 格式的正式 Release，不会自动安装更新。设置 `ASSETREALM_UPDATE_CHECK=0` 并重启 API 可以关闭检查。
 
 ## 开发与测试
 
