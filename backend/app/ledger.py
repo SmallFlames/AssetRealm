@@ -1235,4 +1235,4 @@ def _sync_all(batch: str) -> SyncReport:
         changed=sum(r.changed for r in results),
         missing=sum(r.missing for r in results),
         ledger_rows=total,
-    )\n
+    )

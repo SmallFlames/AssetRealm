@@ -9,7 +9,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from . import auth, oplog
+from . import __version__, auth, oplog
+from .updates import VersionInfo, check_version
 from .audit import router as audit_router
 from .config import settings
 from .credentials import router as credentials_router
@@ -92,7 +93,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="AssetRealm API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="AssetRealm API", version=__version__, lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],
@@ -131,6 +132,11 @@ async def validation_detail(_: Request, exc: RequestValidationError):
 @app.get("/api/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/api/version", response_model=VersionInfo)
+async def version(user: dict = Depends(current_user)):
+    return await check_version()
 
 
 def _deny_reason(user: dict | None, password: str) -> str | None:

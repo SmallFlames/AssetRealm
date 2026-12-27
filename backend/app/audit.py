@@ -857,4 +857,4 @@ def _window(raw_from: str | None, raw_to: str | None) -> tuple[datetime | None, 
     hi = _parse_at(raw_to) if raw_to else None
     if lo and hi and hi < lo:
         raise HTTPException(status_code=422, detail="结束时间不能早于开始时间")
-    return lo, hi\n
+    return lo, hi

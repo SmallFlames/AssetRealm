@@ -455,4 +455,4 @@ def _line(r: dict) -> str:
         f"{r['source_host_name']} / {r['node']}", kind, obj,
         r["pve_user"] or "未知", _STATE_TEXT.get(r["state"], r["state"]),
         r["status"] or "-",
-    ])\n
+    ])

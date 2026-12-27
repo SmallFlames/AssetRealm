@@ -525,4 +525,4 @@ def put_storage_focus(req: StorageFocusIn,
     log.info("storage_focus_saved user=%s source_host_id=%s node=%s action=%s pools=%s",
              user["username"], req.source_host_id, req.node, action,
              req.storages if req.storages is not None else "cleared")
-    return result\n
+    return result

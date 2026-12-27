@@ -654,4 +654,4 @@ def read_schedule(hours: int = 24, user: dict = Depends(current_user)):
         in_flight=[InFlightOut(**f) for f in flight],
         jobs=rows,
         stats=ScheduleStatsOut(tasks=len(jobs.PERIODIC), today_runs=today, today_failures=failed),
-    )\n
+    )
