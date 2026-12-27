@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<title>资界 AssetRealm · 到期提醒</title>
+<!--[if mso]>
+<noscript>
+<xml>
+<o:OfficeDocumentSettings>
+<o:PixelsPerInch>96</o:PixelsPerInch>
+</o:OfficeDocumentSettings>
+</xml>
+</noscript>
+<![endif]-->
+<style>
+  body, table, td, a { -webkit-text-size-adjust: 100%; -ms-text-size-adjust: 100%; }
+  table, td { mso-table-lspace: 0pt; mso-table-rspace: 0pt; }
+  img { -ms-interpolation-mode: bicubic; border: 0; outline: none; text-decoration: none; }
+  body { margin: 0; padding: 0; width: 100% !important; height: 100% !important; }
+  a { color: #2563eb; }
+  @media screen and (max-width: 600px) {
+    .email-container { width: 100% !important; }
+    .fluid-pad { padding-left: 20px !important; padding-right: 20px !important; }
+  }
+</style>
+</head>
+<body style="margin:0; padding:0; background-color:#eef1f6; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif;">
+
+  <div style="display:none; max-height:0; overflow:hidden; mso-hide:all;">
+    {{preview_text}}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;
+  </div>
+
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#eef1f6;">
+    <tr>
+      <td align="center" style="padding: 32px 16px;">
+
+        <table role="presentation" class="email-container" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px; max-width:600px; background-color:#ffffff; border-radius:12px; overflow:hidden; box-shadow:0 1px 3px rgba(20,30,50,0.08);">
+
+          <!-- 顶部状态条：到期提醒用橙色 -->
+          <tr>
+            <td style="background-color:#ea580c; height:6px; line-height:6px; font-size:0;">&nbsp;</td>
+          </tr>
+
+          <!-- 品牌头 -->
+          <tr>
+            <td class="fluid-pad" style="padding: 28px 32px 20px 32px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td align="left" valign="middle">
+                    <img src="data:image/png;base64,{{logo_base64}}" width="140" alt="AssetRealm" style="display:block; height:auto; max-width:140px;">
+                  </td>
+                  <td align="right" valign="middle">
+                    <span style="display:inline-block; padding:5px 12px; background-color:#ffedd5; color:#c2410c; font-size:12px; font-weight:600; border-radius:20px; letter-spacing:0.3px;">到期提醒</span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- 标题区 -->
+          <tr>
+            <td class="fluid-pad" style="padding: 4px 32px 24px 32px;">
+              <h1 style="margin:0 0 8px 0; font-size:20px; line-height:28px; font-weight:700; color:#1e2a3b;">
+                {{expiry_heading}}
+              </h1>
+              <p style="margin:0; font-size:14px; line-height:22px; color:#64748b;">
+                {{expiry_description}}
+              </p>
+            </td>
+          </tr>
+
+          <!-- 剩余天数强调卡：到期提醒最该一眼看到的数字 -->
+          <tr>
+            <td class="fluid-pad" style="padding: 0 32px 24px 32px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#fff7ed; border-left:3px solid #ea580c; border-radius:6px;">
+                <tr>
+                  <td style="padding: 18px 18px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                      <tr>
+                        <td valign="middle">
+                          <p style="margin:0 0 2px 0; font-size:13px; color:#9a3412;">到期日</p>
+                          <p style="margin:0; font-size:16px; font-weight:700; color:#7c2d12;">{{expiry_date}}</p>
+                        </td>
+                        <td align="right" valign="middle">
+                          <p style="margin:0; font-size:13px; color:#9a3412;">{{expiry_status}}</p><p style="margin:0; font-size:28px; font-weight:800; color:#c2410c; line-height:1;">{{days_left}}<span style="font-size:14px; font-weight:600; color:#9a3412;"> 天</span></p>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- 身份卡：机器名 + 环境/重要等级徽标，随后逐行列出归属、用途与技术定位信息，不省略不合并 -->
+          <tr>
+            <td class="fluid-pad" style="padding: 0 32px 20px 32px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f8fafc; border:1px solid #e7ebf1; border-radius:8px;">
+                <tr>
+                  <td style="padding: 16px 18px 12px 18px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                      <tr>
+                        <td valign="top" style="font-size:16px; font-weight:700; color:#1e2a3b; line-height:22px; word-break:break-all;">
+                          {{vm_name}}
+                        </td>
+                        <td align="right" valign="top" width="1" style="white-space:nowrap; padding-left:10px;">
+                          <span style="display:inline-block; padding:3px 9px; background-color:#eef2f7; color:#475569; font-size:11px; font-weight:600; border-radius:12px; white-space:nowrap;">{{env_label}}</span>
+                          <!-- IF importance_badge --><span style="display:inline-block; padding:3px 9px; margin-left:6px; background-color:#fee2e2; color:#b91c1c; font-size:11px; font-weight:600; border-radius:12px; white-space:nowrap;">{{importance_label}}</span><!-- END IF importance_badge -->
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding: 2px 18px 6px 18px; border-top:1px solid #e7ebf1;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+                      <tr>
+                        <td style="padding: 9px 0; border-bottom:1px solid #eef1f6; font-size:13px; color:#94a3b8; width:100px; vertical-align:top;">归属类型</td>
+                        <td style="padding: 9px 0; border-bottom:1px solid #eef1f6; font-size:13px; color:#1e2a3b; font-weight:500; vertical-align:top;">{{owner_type_label}}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding: 9px 0; border-bottom:1px solid #eef1f6; font-size:13px; color:#94a3b8; width:100px; vertical-align:top;">归属对象</td>
+                        <td style="padding: 9px 0; border-bottom:1px solid #eef1f6; font-size:13px; color:#1e2a3b; font-weight:500; vertical-align:top;">{{owner_object_label}}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding: 9px 0; border-bottom:1px solid #eef1f6; font-size:13px; color:#94a3b8; width:100px; vertical-align:top;">资产负责人</td>
+                        <td style="padding: 9px 0; border-bottom:1px solid #eef1f6; font-size:13px; color:#1e2a3b; font-weight:500; vertical-align:top;">{{asset_owner_label}}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding: 9px 0; border-bottom:1px solid #eef1f6; font-size:13px; color:#94a3b8; width:100px; vertical-align:top;">用途说明</td>
+                        <td style="padding: 9px 0; border-bottom:1px solid #eef1f6; font-size:13px; color:#1e2a3b; font-weight:500; vertical-align:top;">{{purpose_text}}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding: 9px 0; border-bottom:1px solid #eef1f6; font-size:13px; color:#94a3b8; width:100px; vertical-align:top;">IP地址</td>
+                        <td style="padding: 9px 0; border-bottom:1px solid #eef1f6; font-size:13px; color:#1e2a3b; font-weight:500; vertical-align:top;">{{ip}}</td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- 无主提示：只有台账没有负责人、这条先发给管理员时才出现这一行，否则整段省略 -->
+          <!-- IF ownerless -->
+          <tr>
+            <td class="fluid-pad" style="padding: 0 32px 20px 32px;">
+              <p style="margin:0; font-size:13px; line-height:20px; color:#b45309; background-color:#fffbeb; padding:10px 14px; border-radius:6px;">
+                台账上这台机器还没有登记负责人，这条提醒先发给你处理。
+              </p>
+            </td>
+          </tr>
+          <!-- END IF ownerless -->
+
+          <!-- 操作按钮 -->
+          <tr>
+            <td class="fluid-pad" align="left" style="padding: 24px 32px 8px 32px;">
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td style="border-radius:8px; background-color:#1e2a3b;">
+                    <a href="{{action_url}}" target="_blank" style="display:inline-block; padding:11px 24px; font-size:14px; font-weight:600; color:#ffffff; text-decoration:none; border-radius:8px;">
+                      去台账页处理
+                    </a>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <tr>
+            <td class="fluid-pad" style="padding: 24px 32px 0 32px;">
+              <div style="border-top:1px solid #eef1f6; line-height:1px; font-size:1px;">&nbsp;</div>
+            </td>
+          </tr>
+
+          <!-- 页脚 -->
+          <tr>
+            <td class="fluid-pad" style="padding: 20px 32px 28px 32px;">
+              <p style="margin:0 0 6px 0; font-size:12px; line-height:18px; color:#94a3b8;">
+                这条提醒来自资界 AssetRealm 通知中心，提前天数由系统设置里的到期窗口决定。完成续期或处置后此提醒会自然消失。
+              </p>
+              <p style="margin:0; font-size:12px; line-height:18px; color:#b4bcc9;">
+                如需调整提前提醒天数，请前往系统设置 → 通知渠道。
+              </p>
+            </td>
+          </tr>
+
+        </table>
+
+        <table role="presentation" width="600" class="email-container" cellpadding="0" cellspacing="0" border="0" style="width:600px; max-width:600px;">
+          <tr>
+            <td align="center" style="padding: 20px 16px 0 16px; font-size:12px; line-height:18px; color:#aab3c0;">
+              资界 AssetRealm 资产管理平台
+            </td>
+          </tr>
+        </table>
+
+      </td>
+    </tr>
+  </table>
+
+</body>
+</html>
