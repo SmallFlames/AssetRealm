@@ -35,8 +35,10 @@ def _number(tag: str) -> tuple[int, ...]:
 
 
 async def _fetch() -> VersionInfo:
-    async with httpx.AsyncClient(timeout=4.0) as client:
-        response = await client.get(RELEASE_API, headers={"Accept": "application/vnd.github+json"})
+    # 代理配置、证书加载和外部网络请求都不能阻塞 API 的事件循环。
+    response = await asyncio.to_thread(
+        httpx.get, RELEASE_API, headers={"Accept": "application/vnd.github+json"}, timeout=4.0
+    )
     if response.status_code == 404:
         return VersionInfo(status="no_release")
     response.raise_for_status()
@@ -59,13 +61,15 @@ async def check_version() -> VersionInfo:
     if os.getenv("ASSETREALM_UPDATE_CHECK", "1").strip().lower() in {"0", "false", "off", "no"}:
         return VersionInfo(status="disabled")
     async with _lock:
-        if _cached is None or time.monotonic() >= _expires:
+        now = time.monotonic()
+        if _cached is None or now >= _expires:
             try:
-                _cached = await asyncio.wait_for(_fetch(), timeout=6)
+                _cached = await asyncio.wait_for(_fetch(), timeout=10)
             except (httpx.HTTPError, asyncio.TimeoutError, ValueError) as exc:
                 log.warning("release_check_failed error=%s", type(exc).__name__)
                 _cached = VersionInfo(status="unavailable")
-            delay = RETRY_INTERVAL if _cached.status == "unavailable" else CHECK_INTERVAL
-            _expires = time.monotonic() + delay
-        remaining = max(1, math.ceil(_expires - time.monotonic()))
+            remaining = RETRY_INTERVAL if _cached.status == "unavailable" else CHECK_INTERVAL
+            _expires = time.monotonic() + remaining
+        else:
+            remaining = max(1, math.ceil(_expires - now))
         return _cached.model_copy(update={"check_after_seconds": remaining})

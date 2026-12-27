@@ -1,7 +1,7 @@
 import asyncio
 import os
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import httpx
 
@@ -12,7 +12,7 @@ class ReleaseChecks(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.enterContext(patch.dict(os.environ, ASSETREALM_UPDATE_CHECK="1"))
         self.enterContext(patch.multiple(updates, _lock=asyncio.Lock(), _cached=None, _expires=0))
-        self.get = self.enterContext(patch.object(httpx.AsyncClient, "get", new_callable=AsyncMock))
+        self.get = self.enterContext(patch.object(httpx, "get"))
 
     def respond(self, data, status=200):
         self.get.return_value = httpx.Response(
@@ -38,13 +38,13 @@ class ReleaseChecks(unittest.IsolatedAsyncioTestCase):
     async def test_shared_cache_and_refresh(self):
         self.respond({"tag_name": updates.__version__})
         results = await asyncio.gather(*(updates.check_version() for _ in range(10)))
-        self.get.assert_awaited_once()
+        self.get.assert_called_once()
         self.assertFalse(any(r.update_available for r in results))
         self.assertEqual(results[0].check_after_seconds, updates.CHECK_INTERVAL)
         updates._expires = 0
         self.respond({"tag_name": "99.0.0"})
         self.assertTrue((await updates.check_version()).update_available)
-        self.assertEqual(self.get.await_count, 2)
+        self.assertEqual(self.get.call_count, 2)
 
     async def test_network_failure(self):
         self.get.side_effect = httpx.ReadTimeout("offline")
@@ -53,10 +53,10 @@ class ReleaseChecks(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result.update_available)
         self.assertEqual(result.check_after_seconds, updates.RETRY_INTERVAL)
         await updates.check_version()
-        self.get.assert_awaited_once()
+        self.get.assert_called_once()
 
     async def test_disabled(self):
         os.environ["ASSETREALM_UPDATE_CHECK"] = "0"
         result = await updates.check_version()
         self.assertEqual(result.status, "disabled")
-        self.get.assert_not_awaited()
+        self.get.assert_not_called()
