@@ -164,3 +164,9 @@ Run the tests from `backend` with `python -m unittest discover -s tools -p 'test
 
 1. **Workspace** — Provide quick access to frequently used services and connections to assets.
 2. **Access management** — Extend role-based access control (RBAC) and add data-scope controls for more granular authorization.
+
+## License
+
+Original AssetRealm source code is licensed under the [GNU Affero General Public License v3.0 only](LICENSE). Third-party components retain their respective licenses; see [NOTICE](NOTICE).
+
+The AGPL permits commercial use. Distribution of modified versions and making modified versions available to users over a network are subject to the license's corresponding-source requirements.
