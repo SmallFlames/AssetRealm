@@ -2,63 +2,98 @@
 
 **中文** · [English](README.en.md)
 
-AssetRealm 是面向企业的资产管理平台，围绕 Proxmox VE 虚拟机和物理节点，汇集资产台账、资源观察、网络地址管理、通知、回收处置和审计记录，让资产状态与责任信息更容易查询和追踪。
+AssetRealm 是面向 Proxmox VE 的基础设施资产与服务管理平台。它将服务目录、流程配置、工单协同、自动化交付与资产台账连接起来，帮助团队管理虚拟机从申请、创建和使用到回收归档的完整生命周期。
 
 [Docker Hub](https://hub.docker.com/r/alrexone/assetrealm) · [版本发布](https://github.com/SmallFlames/AssetRealm/releases) · [问题反馈](https://github.com/SmallFlames/AssetRealm/issues)
 
-## 功能概览
+## 平台亮点
 
-- **资产台账**：同步 PVE 虚拟机信息，支持手动登记、责任人、资产标签及到期时间管理。
-- **资源与存活状态**：查看物理节点资源、虚拟机电源和存活状态，追踪探测结果。
-- **网络管理**：规划网段与地址，探测地址使用情况，辅助发现冲突和未登记地址。
-- **通知与处置**：通过站内通知和邮件跟踪异常、到期与回收事项，支持认领及催办。
-- **审计与权限**：记录资产变更和操作，按用户与团队管理平台访问。
+- **自助服务目录** — 集中展示基础设施服务，用户可按业务需求提交虚拟机申请或回收申请，并在工单中心跟踪处理结果。
+- **流程与审批** — 通过流程配置管理服务的启用状态、审批人和执行规则。内置服务与对应流程关联，流程启停会同步影响服务申请入口。
+- **工单驱动的自动交付** — 虚拟机申请提交后，系统根据可用模板和节点资源进行评估，审批人确认数据源、节点、存储、IP 和 VMID 后，由平台执行创建并跟踪进度。
+- **资产生命周期闭环** — 创建完成后同步台账并验证 SSH，回收时执行关机、销毁和结果核验，完成 IP 释放、台账归档和回收清单闭环。
+- **过程可追溯** — 工单状态、处理步骤和操作记录持久化保存。自动执行遇到异常时转人工处理，处理结果与后续核验过程均可跟踪。
+- **统一资源视图** — 在同一平台查看 PVE 节点资源、虚拟机台账、地址空间、存活状态、通知和审计记录。
 
 ## 界面预览
 
 <details open>
-<summary>登录</summary>
+<summary><strong>登录</strong></summary>
 
 ![AssetRealm 登录界面](docs/images/login.png)
 
 </details>
 
 <details open>
-<summary>虚拟机台账</summary>
+<summary><strong>资源总览与物理机面板</strong></summary>
 
-![虚拟机台账](docs/images/inventory.png)
+![基础设施与资源运行态势](docs/images/overview.png)
+
+![物理节点资源与关注存储](docs/images/physical-hosts.png)
+
+</details>
+
+<details>
+<summary><strong>虚拟机台账</strong></summary>
+
+![虚拟机资产台账](docs/images/inventory.png)
 
 </details>
 
 <details open>
-<summary>地址探测</summary>
+<summary><strong>服务目录与自助申请</strong></summary>
 
-![地址资源与可用 IP 池](docs/images/network.png)
+集中浏览服务并按需填写虚拟机规格、操作系统、资产归属和使用信息，申请预览随填写内容更新。
 
-![地址扫描结果](docs/images/network-results.png)
+![服务目录](docs/images/service-catalog.png)
 
-</details>
-
-<details open>
-<summary>审计日志</summary>
-
-![多类型审计事件](docs/images/audit.png)
+![虚拟机申请与实时预览](docs/images/vm-application.png)
 
 </details>
 
 <details open>
-<summary>回收清单</summary>
+<summary><strong>工单处理与实例交付</strong></summary>
+
+在工单中心查看申请状态、执行进度与处理记录。交付详情汇总资源分配、台账同步和 SSH 验证结果。
+
+![工单中心](docs/images/tickets.png)
+
+![虚拟机创建完成后的交付详情](docs/images/delivery.png)
+
+</details>
+
+<details>
+<summary><strong>流程配置</strong></summary>
+
+![虚拟机创建流程配置](docs/images/workflows.png)
+
+</details>
+
+<details>
+<summary><strong>地址探测与地址池</strong></summary>
+
+![地址探测与可用 IP 池](docs/images/network.png)
+
+</details>
+
+<details>
+<summary><strong>审计日志</strong></summary>
+
+![审计日志](docs/images/audit.png)
+
+</details>
+
+<details>
+<summary><strong>回收清单</strong></summary>
 
 ![待处置与已闭环的回收记录](docs/images/recycle.png)
 
 </details>
 
-<details open>
-<summary>通知中心</summary>
+<details>
+<summary><strong>通知中心</strong></summary>
 
-![通知列表与投递状态](docs/images/notifications.png)
-
-![通知事件详情、邮件记录与时间线](docs/images/notification-detail.png)
+![通知中心](docs/images/notifications.png)
 
 </details>
 
@@ -124,3 +159,8 @@ python -m app.main
 在另一个终端的 `backend` 目录启动排程：`python -m app.scheduler`。接口默认监听 `127.0.0.1:8000`，健康检查地址为 `/api/health`。首次初始化会创建数据库结构。密钥需要持久化，并与数据库分别妥善备份。生成 PVE 加密密钥可使用 `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`。
 
 在 `backend` 目录执行 `python -m unittest discover -s tools -p 'test_*.py'` 运行测试。
+
+## 下一步开发计划
+
+1. **工作台** — 提供常用服务的快捷入口，方便用户访问服务和连接资产。
+2. **权限管理** — 完善基于角色的访问控制（RBAC），增加数据范围管控，支持更精细的授权。

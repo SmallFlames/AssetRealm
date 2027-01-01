@@ -2,63 +2,98 @@
 
 [中文](README.md) · **English**
 
-AssetRealm is an enterprise asset management platform for Proxmox VE virtual machines and physical nodes. It brings together inventory, resource visibility, network address management, notifications, asset retirement, and audit records to make asset status and ownership easier to track.
+AssetRealm is an infrastructure asset and service management platform for Proxmox VE. It connects a service catalog, workflow configuration, ticket processing, automated provisioning, and asset inventory to manage virtual machines from request and delivery through retirement and archival.
 
 [Docker Hub](https://hub.docker.com/r/alrexone/assetrealm) · [Releases](https://github.com/SmallFlames/AssetRealm/releases) · [Issues](https://github.com/SmallFlames/AssetRealm/issues)
 
-## Features
+## Highlights
 
-- **Asset inventory** — Synchronize PVE virtual machines, register assets manually, and manage owners, labels, and expiry dates.
-- **Resources and availability** — Review physical-node resources, VM power and availability, and probe results.
-- **Network management** — Plan subnets and addresses, scan address usage, and identify potential conflicts and unregistered addresses.
-- **Notifications and workflows** — Track exceptions, expiry, and retirement through in-app notifications and email, with claiming and reminders.
-- **Audit and access** — Record asset changes and operations, and manage access through users and teams.
+- **Self-service catalog** — Discover infrastructure services, request virtual machines or retirement, and follow the outcome in the ticket center.
+- **Workflows and approval** — Configure service availability, approvers, and execution rules. Built-in services follow the state of their associated workflows.
+- **Ticket-driven provisioning** — Match available templates and node resources, let an approver confirm the target source, node, storage, IP, and VMID, then track automated creation.
+- **Lifecycle management** — Synchronize the asset inventory and verify SSH before delivery. Retirement covers shutdown, destruction, verification, IP release, and archival.
+- **Traceable processing** — Persist ticket states, steps, and activity records. Exceptions move to manual handling with subsequent verification recorded.
+- **Unified visibility** — Review PVE node resources, virtual machines, address space, availability, notifications, and audit records in one platform.
 
 ## Screenshots
 
 <details open>
-<summary>Sign in</summary>
+<summary><strong>Sign in</strong></summary>
 
 ![AssetRealm sign-in page](docs/images/login.png)
 
 </details>
 
 <details open>
-<summary>Virtual machine inventory</summary>
+<summary><strong>Overview and physical nodes</strong></summary>
+
+![Infrastructure and resource overview](docs/images/overview.png)
+
+![Physical node resources and watched storage pools](docs/images/physical-hosts.png)
+
+</details>
+
+<details>
+<summary><strong>Virtual machine inventory</strong></summary>
 
 ![Virtual machine inventory](docs/images/inventory.png)
 
 </details>
 
 <details open>
-<summary>Address discovery</summary>
+<summary><strong>Service catalog and self-service request</strong></summary>
 
-![Address overview and available IP pools](docs/images/network.png)
+Browse services and configure a VM request with a live summary of its specifications and ownership.
 
-![Address scan results](docs/images/network-results.png)
+![Service catalog](docs/images/service-catalog.png)
 
-</details>
-
-<details open>
-<summary>Audit log</summary>
-
-![Audit events across categories](docs/images/audit.png)
+![Virtual machine request and live summary](docs/images/vm-application.png)
 
 </details>
 
 <details open>
-<summary>Asset retirement</summary>
+<summary><strong>Ticket processing and VM delivery</strong></summary>
+
+Follow ticket status, execution progress, and activity. Delivery details bring together allocation, inventory sync, and SSH verification.
+
+![Ticket center](docs/images/tickets.png)
+
+![Completed virtual machine delivery](docs/images/delivery.png)
+
+</details>
+
+<details>
+<summary><strong>Workflow configuration</strong></summary>
+
+![Virtual machine creation workflow](docs/images/workflows.png)
+
+</details>
+
+<details>
+<summary><strong>Address discovery and IP pools</strong></summary>
+
+![Address discovery and available IP pools](docs/images/network.png)
+
+</details>
+
+<details>
+<summary><strong>Audit log</strong></summary>
+
+![Audit log](docs/images/audit.png)
+
+</details>
+
+<details>
+<summary><strong>Retirement records</strong></summary>
 
 ![Pending and completed retirement records](docs/images/recycle.png)
 
 </details>
 
-<details open>
-<summary>Notification center</summary>
+<details>
+<summary><strong>Notification center</strong></summary>
 
-![Notification inbox and delivery status](docs/images/notifications.png)
-
-![Notification details, delivery records and event timeline](docs/images/notification-detail.png)
+![Notification center](docs/images/notifications.png)
 
 </details>
 
@@ -124,3 +159,8 @@ python -m app.main
 Start the scheduler from the `backend` directory in a second terminal with `python -m app.scheduler`. The API listens on `127.0.0.1:8000` by default, with a health check at `/api/health`. First startup initializes the database schema. Persist the keys and back them up separately from the database. Generate a PVE encryption key with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
 
 Run the tests from `backend` with `python -m unittest discover -s tools -p 'test_*.py'`.
+
+## Development roadmap
+
+1. **Workspace** — Provide quick access to frequently used services and connections to assets.
+2. **Access management** — Extend role-based access control (RBAC) and add data-scope controls for more granular authorization.
