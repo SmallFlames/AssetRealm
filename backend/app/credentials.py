@@ -182,6 +182,12 @@ def reveal_password(vm_id: int, user: dict = Depends(editor_user)):
     with session() as conn:
         with conn.cursor() as cur:
             vm = _vm_brief(cur, vm_id)
+            from .notification_inbox import _is_system_group_member
+            cur.execute("SELECT t.applicant_id FROM service_instance_runs r "
+                        "JOIN service_tickets t ON t.id=r.ticket_id WHERE r.vm_id=%s", (vm_id,))
+            linked = cur.fetchone()
+            if linked and linked["applicant_id"] != user["id"] and not _is_system_group_member(cur,user["id"]):
+                raise HTTPException(403,"仅申请人和系统管理组可以查看实例密码")
             cur.execute("SELECT root_user, password_enc FROM vm_credentials WHERE vm_id = %s",
                         (vm_id,))
             row = cur.fetchone()

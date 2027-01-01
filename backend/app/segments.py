@@ -95,10 +95,9 @@ def _range(net) -> tuple:
     """未指定可分配范围时的兜底：整段可用主机位（去掉网络地址与广播地址）。"""
     if net.version != 4:
         return net.network_address, net.broadcast_address
-    hosts = list(net.hosts())
-    if not hosts:                      # /32 与 /31 没有传统主机位
+    if net.prefixlen >= 31:
         return net.network_address, net.broadcast_address
-    return hosts[0], hosts[-1]
+    return net.network_address + 1, net.broadcast_address - 1
 
 
 def _pool(net, start: str | None, end: str | None) -> tuple[int, int]:

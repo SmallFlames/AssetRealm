@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import sys
 from dataclasses import dataclass
@@ -21,6 +22,10 @@ from typing import Callable
 from .config import settings
 from .db import SCHEMA_FILE, SEED_FILE, connect, get_meta
 from .logger import get_logger
+from .service_workflows import BUILTIN_IDS, DEFAULT_CONFIG, ConfigData
+from .instance_schema import DDL as INSTANCE_DDL
+from . import recycle_schema
+from .ticket_schema import ASSESSMENTS, TABLES as TICKET_TABLES
 
 log = get_logger("migrate")
 
@@ -259,6 +264,57 @@ class Migration:
     desc: str
     stmts: list[str]
     present: Probe | None = None   # 结构已存在的判定，True 表示无需再执行
+    migrate_data: Callable | None = None
+
+
+def _bind_builtin_services(cur) -> None:
+    """只补缺少的内置配置。保留原状态、审批及自建流程的相对顺序。"""
+    cur.execute("SELECT config_json FROM service_workflow_config WHERE id=1 FOR UPDATE")
+    row = cur.fetchone()
+    if not row:
+        raise RuntimeError("流程配置未初始化")
+    config = json.loads(row["config_json"])
+    flows = config["workflows"]
+    by_id = {f["id"]: f for f in flows}
+    names = {f["name"].strip().casefold() for f in flows}
+    for preset in DEFAULT_CONFIG["workflows"]:
+        key = preset["id"]
+        if key in by_id:
+            continue
+        name = preset["name"]
+        if name.casefold() in names:
+            name += "（内置）"
+            while name.casefold() in names:
+                name += "·"
+        by_id[key] = dict(preset, name=name, status="draft")
+    ordered = [by_id[key] for key in BUILTIN_IDS] + [f for f in flows if f["id"] not in BUILTIN_IDS]
+    config["workflows"] = ordered
+    ConfigData.model_validate(config)
+    if ordered != flows:
+        cur.execute("UPDATE service_workflow_config SET config_json=%s, revision=revision+1 WHERE id=1",
+                    (json.dumps(config, ensure_ascii=False),))
+
+
+def _workflow_statuses(cur) -> None:
+    cur.execute("SELECT config_json FROM service_workflow_config WHERE id=1 FOR UPDATE")
+    row = cur.fetchone()
+    if not row:
+        return
+    config = json.loads(row["config_json"])
+    changed = False
+    for flow in config["workflows"]:
+        if "status" not in flow:
+            flow["status"] = "enabled" if flow["id"] == "create" else "draft"
+            changed = True
+        if flow.get("approval") == "custom":
+            # 旧选项没有可执行的审批规则，保留审批对象，停用后由管理员确认。
+            flow["approval"] = "single"
+            if flow["status"] == "enabled":
+                flow["status"] = "disabled"
+            changed = True
+    if changed:
+        cur.execute("UPDATE service_workflow_config SET config_json=%s, revision=revision+1 WHERE id=1",
+                    (json.dumps(config, ensure_ascii=False),))
 
 
 def _renumber_sql(table: str, refs: list[tuple[str, str]]) -> list[str]:
@@ -1227,7 +1283,7 @@ MIGRATIONS: list[Migration] = [
             # 谁改的那一问审计页答得出来，抄进库就是第二份真值。
             "CREATE TABLE IF NOT EXISTS node_storage_focus ("
             "source_host_id BIGINT UNSIGNED NOT NULL COMMENT '哪个数据源。节点名跨集群会重复"
-            "（现场两个集群都叫 hexadb），只按节点名会把两台并成一台', "
+            "（现场两个集群都叫 node-01），只按节点名会把两台并成一台', "
             "node VARCHAR(64) NOT NULL COMMENT 'PVE 节点名。读不到节点清单的那一台不进这张表"
             "——它本轮也没有存储池可关注', "
             "storage_names JSON NOT NULL COMMENT '关注哪几个存储池，存 PVE 的 storage id 而不是"
@@ -1492,6 +1548,117 @@ MIGRATIONS: list[Migration] = [
         stmts=["CREATE TABLE IF NOT EXISTS resource_samples (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, source_host_id BIGINT UNSIGNED NOT NULL, sample_kind VARCHAR(16) NOT NULL, sampled_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, success TINYINT NOT NULL, payload JSON NULL, error VARCHAR(500) NULL, INDEX idx_resource_kind_time (sample_kind, sampled_at), INDEX idx_resource_source_kind_time (source_host_id, sample_kind, sampled_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='节点资源只读采样'"],
         present=table_exists("resource_samples"),
     ),
+    Migration(
+        mid="0067_service_menus",
+        desc="登记服务管理菜单，保留已有菜单配置。",
+        stmts=[
+            "INSERT IGNORE INTO nav_menus (parent_id, menu_key, label, sort_order) "
+            "VALUES (NULL, 'services', '服务管理', 15)",
+            *[
+                "INSERT IGNORE INTO nav_menus "
+                "(parent_id, menu_key, label, icon, route_path, desc_text, sort_order) "
+                f"SELECT id, '{key}', '{label}', '{icon}', '{path}', '{desc}', {order} "
+                "FROM nav_menus WHERE menu_key = 'services' AND parent_id IS NULL"
+                for key, label, icon, path, desc, order in (
+                    ("catalog", "服务目录", "LayoutGrid", "/services/catalog", "选择所需服务，提交申请并跟踪资源交付", 10),
+                    ("tickets", "工单中心", "Tickets", "/services/tickets", "连接资产，自动化交付 · 让资产管理更高效", 20),
+                    ("workflows", "流程配置", "Workflow", "/services/workflows", "灵活配置工单审批与执行流程，满足不同业务场景需求", 30),
+                )
+            ],
+        ],
+    ),
+    Migration(
+        mid="0068_service_menu_ids",
+        desc="统一服务管理菜单编号并调整分组位置。",
+        stmts=[
+            # 先复制分组再迁移所有子项，避免关闭外键检查，也保留自定义菜单属性。
+            "INSERT INTO nav_menus (id, parent_id, menu_key, label, icon, route_path, desc_text, "
+            "sort_order, visible, roles, updated_by, created_at, updated_at) "
+            "SELECT 7, NULL, '__services_id_migration__', label, icon, route_path, desc_text, "
+            "15, visible, roles, updated_by, created_at, updated_at FROM nav_menus "
+            "WHERE menu_key = 'services' AND parent_id IS NULL AND id <> 7",
+            "UPDATE nav_menus child JOIN nav_menus old_group ON child.parent_id = old_group.id "
+            "JOIN nav_menus new_group ON new_group.menu_key = '__services_id_migration__' "
+            "SET child.parent_id = new_group.id WHERE old_group.menu_key = 'services'",
+            "DELETE old_group FROM nav_menus old_group JOIN nav_menus new_group "
+            "ON new_group.menu_key = '__services_id_migration__' "
+            "WHERE old_group.menu_key = 'services' AND old_group.id <> 7",
+            "UPDATE nav_menus SET menu_key = 'services' WHERE menu_key = '__services_id_migration__'",
+            "UPDATE nav_menus SET sort_order = 15 WHERE menu_key = 'services' AND parent_id IS NULL",
+            "UPDATE nav_menus SET id = 701 WHERE menu_key = 'catalog' AND id <> 701",
+            "UPDATE nav_menus SET id = 702 WHERE menu_key = 'tickets' AND id <> 702",
+            "UPDATE nav_menus SET id = 703 WHERE menu_key = 'workflows' AND id <> 703",
+        ],
+    ),
+    Migration(
+        mid="0069_system_templates",
+        desc="新增虚拟机系统模板登记表。",
+        stmts=[
+            "CREATE TABLE IF NOT EXISTS system_templates ("
+            "id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, "
+            "source_host_id BIGINT UNSIGNED NOT NULL, os VARCHAR(50) NOT NULL, "
+            "vmid INT UNSIGNED NOT NULL, size INT UNSIGNED NOT NULL COMMENT '系统盘下限 GB', "
+            "enabled TINYINT NOT NULL DEFAULT 1, "
+            "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "
+            "updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, "
+            "UNIQUE KEY uk_system_template_source_os (source_host_id, os), "
+            "UNIQUE KEY uk_system_template_source_vmid (source_host_id, vmid), "
+            "CONSTRAINT fk_system_template_host FOREIGN KEY (source_host_id) REFERENCES pve_hosts(id) ON DELETE RESTRICT"
+            ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='虚拟机系统模板登记'"
+        ],
+        present=table_exists("system_templates"),
+    ),
+    Migration(
+        mid="0070_service_workflows",
+        desc="新增服务流程配置并初始化默认流程。",
+        stmts=[
+            "CREATE TABLE IF NOT EXISTS service_workflow_config ("
+            "id TINYINT UNSIGNED PRIMARY KEY, config_json JSON NOT NULL, "
+            "revision INT UNSIGNED NOT NULL DEFAULT 0, updated_by VARCHAR(64) NULL, "
+            "updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"
+            ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='服务流程配置'",
+            "INSERT IGNORE INTO service_workflow_config (id, config_json) VALUES (1, '" +
+            json.dumps(DEFAULT_CONFIG, ensure_ascii=False).replace("'", "''") + "')",
+        ],
+    ),
+    Migration(
+        mid="0071_workflow_statuses",
+        desc="持久化服务流程的草稿、启用和禁用状态，移除自定义审批选项。",
+        stmts=[],
+        migrate_data=_workflow_statuses,
+    ),
+    Migration(
+        mid="0072_service_tickets",
+        desc="新增服务工单及申请步骤、事件、资源候选和预留表。",
+        stmts=TICKET_TABLES,
+    ),
+    Migration(
+        mid="0073_ticket_assessments",
+        desc="持久化后台资源评估队列，接续尚未完成的资源评估。",
+        stmts=[
+            ASSESSMENTS,
+            "INSERT IGNORE INTO service_ticket_assessments (ticket_id) "
+            "SELECT id FROM service_tickets WHERE current_step='assessment' AND status IN ('评估中','待处理')",
+            "UPDATE service_ticket_steps s JOIN service_tickets t ON t.id=s.ticket_id AND t.attempt=s.attempt "
+            "SET s.status='running',s.detail=NULL,s.started_at=COALESCE(s.started_at,NOW(6)),s.finished_at=NULL "
+            "WHERE t.current_step='assessment' AND t.status IN ('评估中','待处理') AND s.step_key='assessment'",
+            "UPDATE service_tickets SET status='评估中',progress=17,revision=revision+1 "
+            "WHERE current_step='assessment' AND status IN ('评估中','待处理')",
+        ],
+    ),
+    Migration(
+        mid="0074_instance_creation",
+        desc="实例创建模板版本、持久化任务与分步结果，台账用途与工单长度一致。",
+        stmts=[*INSTANCE_DDL, "ALTER TABLE vms MODIFY COLUMN purpose VARCHAR(500) NULL COMMENT '用途'"],
+    ),
+    Migration(mid="0075_recycle_runs", desc="回收执行队列与只读资产档案", stmts=recycle_schema.TABLES),
+    *[Migration(mid=f"00{n}_archive_{table}", desc=f"{table} 回收工单类型或只读档案关联",
+                stmts=[stmt], present=column_exists(table, "kind" if table=="service_tickets" else "archive_vm_id"))
+      for n,(table,stmt) in enumerate(recycle_schema.ALTERS.items(),76)],
+    Migration(mid="0081_archive_recycled", desc="迁移已回收台账及历史关联，清除凭据", stmts=[],
+              migrate_data=recycle_schema.migrate),
+    Migration(mid="0082_bind_builtin_services", desc="补齐虚拟机续期草稿并按服务目录固定内置流程顺序",
+              stmts=[], migrate_data=_bind_builtin_services),
 ]
 
 
@@ -1582,6 +1749,8 @@ def run_migrations(conn, check_only: bool = False) -> int:
         with conn.cursor() as cur:
             for stmt in mig.stmts:
                 cur.execute(stmt)
+            if mig.migrate_data:
+                mig.migrate_data(cur)
         _mark(conn, mig)
         conn.commit()
         log.info("migration_applied id=%s", mig.mid)

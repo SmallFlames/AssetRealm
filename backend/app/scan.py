@@ -11,7 +11,7 @@ ping 这个操作可以并发执行」。四态正好落在库里的现成枚举
 
 **这一条纪律优先于其它一切设计**：ICMP 叫不应有两种完全不同的原因——地址真没人用，
 和这条路压根不让 ICMP 过。前者才是"空闲"，后者写成"空闲"就是一个假的全绿。现场实测过：
-这台 API 主机对 `198.51.100.0/23` **一个地址都 ping 不通**，连 PVE-01（后端每轮都在连它的
+这台 API 主机对 `198.51.100.0/23` **一个地址都 ping 不通**，连 PVE-6（后端每轮都在连它的
 8006 端口）和该段登记的网关都不响应，而同一台机器对 `127.0.0.1` 是通的。所以"这段到底
 能不能判"由这一轮有没有任何地址答过话说了算：
 
@@ -226,17 +226,17 @@ class SummaryOut(BaseModel):
 def _net_of(text: str | None) -> ipaddress.IPv4Network:
     """用户敲进来的网段 → 规范网络。读不成就说读不成，不复述输入、也不猜成别的段。
 
-    `strict=False` 是有意的：`192.0.2.5/24` 这种顺手敲出来的写法，按它表达的那一段
-    （`192.0.2.0/24`）来扫，比抛一句 "has host bits set" 更贴近意图。
+    `strict=False` 是有意的：`10.10.10.5/24` 这种顺手敲出来的写法，按它表达的那一段
+    （`10.10.10.0/24`）来扫，比抛一句 "has host bits set" 更贴近意图。
     """
     raw = (text or "").strip()
     if not raw:
-        raise HTTPException(status_code=422, detail="请输入要探测的网段，例如 192.0.2.0/24")
+        raise HTTPException(status_code=422, detail="请输入要探测的网段，例如 10.10.10.0/24")
     try:
         net = ipaddress.ip_network(raw, strict=False)
     except ValueError:
         raise HTTPException(status_code=422,
-                            detail="这一栏读不成网段，请用 CIDR 写法，例如 192.0.2.0/24")
+                            detail="这一栏读不成网段，请用 CIDR 写法，例如 10.10.10.0/24")
     if net.version != 4:
         raise HTTPException(status_code=422, detail="地址探测只支持 IPv4 网段")
     return net

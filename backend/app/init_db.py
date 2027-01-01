@@ -21,7 +21,7 @@ import bcrypt
 
 from .config import settings
 from .db import (
-    EXPECTED_TABLES,
+    EXPECTED_TABLES, RECYCLE_TABLES,
     SCHEMA_FILE,
     SEED_FILE,
     connect,
@@ -165,6 +165,13 @@ def verify(conn) -> bool:
     return True
 
 
+def _can_upgrade_recycle(conn, tables: set[str]) -> bool:
+    missing = EXPECTED_TABLES - tables
+    return bool(missing and missing <= RECYCLE_TABLES and
+                get_meta(conn, "migration:0074_instance_creation") and
+                not get_meta(conn, "migration:0081_archive_recycled"))
+
+
 def ensure_ready() -> None:
     """应用启动时自检：空库自动初始化；表不全则报错拒绝启动（不破坏数据）。"""
     log.info("startup_check_begin target=%s:%s/%s", settings.db_host, settings.db_port, settings.db_name)
@@ -175,6 +182,11 @@ def ensure_ready() -> None:
         tables = list_tables(conn)
         if len(tables) == 0:
             initialize(conn)
+        elif _can_upgrade_recycle(conn,tables):
+            run_migrations(conn)
+            if not verify(conn):
+                raise RuntimeError("回收归档表不完整，请检查迁移记录")
+            prepare_builtin(conn)
         elif not EXPECTED_TABLES <= tables:
             verify(conn)
             raise RuntimeError("数据库存在但不完整，拒绝启动以免破坏数据，请人工处理缺失表")
@@ -211,7 +223,7 @@ def main() -> int:
                 log.warning("db_empty mode=check_only_no_init")
                 return 4
             initialize(conn)
-        elif EXPECTED_TABLES <= tables:
+        elif EXPECTED_TABLES <= tables or _can_upgrade_recycle(conn,tables):
             log.info("schema_complete action=skip_init")
             run_migrations(conn, check_only=check_only)
             # --check 只读：pinned 列可能还没迁移出来，此处不写库

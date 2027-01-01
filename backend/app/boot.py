@@ -189,7 +189,12 @@ def main() -> int:
         missing = EXPECTED_TABLES - tables
         if not missing:
             log.info("schema_complete table_count=%d", len(tables))
-            _adopt_schema_built(conn)
+            # 建表和后续 ALTER / 归档并非一次提交。升级中断时按迁移记录继续，
+            # 不能仅凭三张表存在就把尚未执行的数据迁移标为完成。
+            if _meta(conn, "migration:0074_instance_creation") and not _meta(conn, "migration:0082_bind_builtin_services"):
+                run_migrations(conn)
+            else:
+                _adopt_schema_built(conn)
             return 0
 
         marker = _meta(conn, "initialized_by")

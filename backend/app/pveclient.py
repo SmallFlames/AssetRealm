@@ -339,8 +339,8 @@ def _to_vm_info(node: str, row: dict, cfg: dict | None) -> VmInfo | None:
 
 @contextmanager
 def _authed(addr: str, port: int, realm: str, account: str, password: str,
-            reuse_ticket: bool = True):
-    """换票据并挂上 Cookie，交出一条已认证的只读客户端与 base 地址。
+            reuse_ticket: bool = True, *, writable: bool = False):
+    """换票据并挂上 Cookie，默认只读。写请求使用同一次登录签发的 CSRF 令牌与票据。
 
     第一百一十四轮起票据在内存里复用（`_TicketCache`）：面板一轮要发 7 个请求，换票那一次
     带口令的 POST 平时实测 0.26~1.03 秒、管理口忙时到过 5.8 秒，却不带来任何一个新指标。
@@ -357,9 +357,9 @@ def _authed(addr: str, port: int, realm: str, account: str, password: str,
     cache = _tickets
     try:
         with httpx.Client(base_url=base, verify=False, timeout=_TIMEOUT) as client:
-            ticket = cache.get(key) if reuse_ticket else None
+            ticket = cache.get(key) if reuse_ticket and not writable else None
             if ticket is None:
-                if reuse_ticket:
+                if reuse_ticket and not writable:
                     cache.drop(key)      # 过期或作废：把那一行摘掉，别留一张死票在里头
                 ticket = _fetch_ticket(client, base, key, account, realm, password)
             elif cache.needs_check(key):
@@ -369,6 +369,8 @@ def _authed(addr: str, port: int, realm: str, account: str, password: str,
                     log.info("pve_ticket_expired host=%s account=%s@%s", base, account, realm)
                     cache.drop(key)
                     ticket = _fetch_ticket(client, base, key, account, realm, password)
+            if writable and not client.headers.get("CSRFPreventionToken"):
+                raise PveError("PVE 未签发写入所需的 CSRF 令牌")
             client.cookies.set("PVEAuthCookie", ticket)
             # 票据"确认可用"这个钟由下面的 `else` 打，不在这里打：这里只说明票挂上了。
             # 提前打会让一张死票每轮都被盲信 120 秒。
@@ -411,7 +413,10 @@ def _fetch_ticket(client: httpx.Client, base: str, key: tuple, account: str, rea
     )
     if resp.status_code != 200:
         _fail_status(resp, base, who=f"{account}@{realm}")
-    ticket = (_data(resp) or {}).get("ticket")
+    data = _data(resp) or {}
+    ticket = data.get("ticket")
+    if data.get("CSRFPreventionToken"):
+        client.headers["CSRFPreventionToken"] = data["CSRFPreventionToken"]
     if not ticket:
         raise PveError("PVE 未返回票据，请确认账号未被锁定")
     _tickets.put(key, ticket)
@@ -524,13 +529,13 @@ class NicPort:
 class NodeMetrics:
     """物理机面板的一张卡：一个数据源里的一个节点。
 
-    节点名在集群之间会重复（现场两个数据源都叫 hexadb），所以标识一台机器要靠
+    节点名在集群之间会重复（现场两个数据源都叫 node-01），所以标识一台机器要靠
     (source_host_id, node) 这一对，光 node 不能当键。
     数值字段一律"读到才算"：读不到的是 None，不是 0——把没采到画成 0% 使用率，
     比留白更误导人。
     """
     source_host_id: int
-    source_host_name: str     # 数据源展示名（PVE-01），用来区分同名节点
+    source_host_name: str     # 数据源展示名（PVE-6），用来区分同名节点
     api_addr: str
     node: str | None
     node_status: str          # online / offline / unknown
@@ -642,17 +647,19 @@ def _missing_note(missing: dict[str, str]) -> str:
 
 
 def _read_metric_steps(client: httpx.Client, node: str,
-                       deadline: float) -> tuple[dict[str, object], dict[str, str]]:
+                       deadline: float, *, placement_only: bool = False) -> tuple[dict[str, object], dict[str, str]]:
     """一台节点的五个可选子接口并发发出，回到 `(各步的值, 缺的步与原因)`。
 
     并发的是这一台内部的五路，跨数据源那一路并行还在 `nodes.py`。代价是同一台要多开
     四条 TLS 连接；换来的是十二秒预算不再被五步累加吃穿——一次打嗝只缺那一栏。
     """
-    values: dict[str, object] = {}
+    # 工单调度不需要历史曲线和网卡，避免无关接口的超时影响评估。
+    steps = [step for step in _METRIC_STEPS if not placement_only or step[0] in ("status", "storage")]
+    values: dict[str, object] = {key: None for key, _, _ in _METRIC_STEPS}
     missing: dict[str, str] = {}
-    gets = ThreadPoolExecutor(max_workers=len(_METRIC_STEPS), thread_name_prefix="pveget")
+    gets = ThreadPoolExecutor(max_workers=len(steps), thread_name_prefix="pveget")
     futures = {key: gets.submit(_soft_get, client, f"/api2/json/nodes/{node}{path}", node, deadline)
-               for key, _label, path in _METRIC_STEPS}
+               for key, _label, path in steps}
     try:
         for key, fut in futures.items():
             try:
@@ -744,7 +751,7 @@ def _loadavg(raw: object) -> tuple[float, float, float] | None:
 
 
 def _read_node(client: httpx.Client, host_id: int, host_name: str, api_addr: str,
-               row: dict) -> NodeMetrics:
+               row: dict, *, placement_only: bool = False) -> NodeMetrics:
     """一个在线节点的六次 GET：先落 /nodes 已经给到的数，再用子接口补细节。
 
     `/nodes` 那一行本身就带 cpu/mem/maxmem/disk/maxdisk/uptime/maxcpu，所以即使
@@ -756,7 +763,7 @@ def _read_node(client: httpx.Client, host_id: int, host_name: str, api_addr: str
     node = str(row.get("node") or "")
     # 每一台一个时间预算：五路并发共用它，超了就把还没回来的那几栏判为未读到
     deadline = time.monotonic() + _NODE_BUDGET_SEC
-    values, missing = _read_metric_steps(client, node, deadline)
+    values, missing = _read_metric_steps(client, node, deadline, placement_only=placement_only)
     status = values["status"]
     st: dict = status if isinstance(status, dict) else {}
     cpuinfo: dict = st.get("cpuinfo") or {}
@@ -766,7 +773,12 @@ def _read_node(client: httpx.Client, host_id: int, host_name: str, api_addr: str
 
     hour = values["hour"]
     day = values["day"]
-    pools = _storage_pools(values["storage"])
+    storage = values["storage"]
+    if placement_only and isinstance(storage, list):
+        # 未上报剩余空间不能当作 0 字节，留给后台重试。
+        storage = [dict(r, avail=-1) if isinstance(r, dict) and _opt_int(r.get("avail")) is None else r
+                   for r in storage]
+    pools = _storage_pools(storage)
     nics = _nic_ports(values["network"])
 
     # CPU 百分比：/nodes 行与 /status 都给，取行里那份（同一次登录，口径一致）
@@ -827,7 +839,7 @@ def _read_node(client: httpx.Client, host_id: int, host_name: str, api_addr: str
 
 
 def fetch_node_metrics(addr: str, port: int, realm: str, account: str, password: str,
-                       host_id: int, host_name: str) -> list[NodeMetrics]:
+                       host_id: int, host_name: str, *, placement_only: bool = False) -> list[NodeMetrics]:
     """物理机面板取数：一个数据源里的每个节点一条 NodeMetrics。全程只发 GET。
 
     整台读不通（认证/网络/权限）由 `_authed` 抛 PveError，调用方按数据源记一条失败；
@@ -862,7 +874,8 @@ def fetch_node_metrics(addr: str, port: int, realm: str, account: str, password:
                 ))
                 continue
             try:
-                out.append(_read_node(client, host_id, host_name, normalize_addr(addr), row))
+                out.append(_read_node(client, host_id, host_name, normalize_addr(addr), row,
+                                      placement_only=placement_only))
             except httpx.HTTPError as e:
                 log.warning("node_metrics_aborted source=%s node=%s err=%s", host_name, node,
                             type(e).__name__)
@@ -924,7 +937,7 @@ class TaskPage:
 
 
 _TASK_TIMEOUT = httpx.Timeout(8.0, connect=4.0)
-# 单节点单次取数上限。实测四个数据源全历史 1000 条截断（PVE-01 实有 1195），
+# 单节点单次取数上限。实测四个数据源全历史 1000 条截断（PVE-6 实有 1195），
 # 30 天窗口最多 172 条，所以 5000 足以覆盖任何合理窗口；再大就按截断处理。
 _TASK_LIMIT_MAX = 5000
 
@@ -958,7 +971,7 @@ def fetch_node_tasks(addr: str, port: int, realm: str, account: str, password: s
     """数据源操作流取数：一个数据源里每个节点一次 GET，全程只发 GET。
 
     不发 `/tasks/{upid}/log`——任务明细入口用户点名不要，多那一次请求只为省掉它。
-    单节点失败只落在那一个节点的那一行原因上（现场三个数据源的节点同名都叫 hexadb，
+    单节点失败只落在那一个节点的那一行原因上（现场三个数据源的节点同名都叫 node-01，
     一台失败不能把同名的另一台也说成失败）；整台读不通才由 `_authed` 抛 PveError。
     """
     with _authed(addr, port, realm, account, password) as (client, base):

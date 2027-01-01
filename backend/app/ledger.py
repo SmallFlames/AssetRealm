@@ -282,6 +282,11 @@ class VmOut(BaseModel):
     missing_since: str | None
     # 同 VMID 出现了另一台机器、这行被封存的时间；非空就是"原机器异常"，界面单独标出
     superseded_at: str | None = None
+    recycled_at: str | None = None
+    recycle_ticket: str | None = None
+    archive_origin: str | None = None
+    had_credential: bool = False
+    can_apply_recycle: bool = False
     last_seen_sync_at: str | None
     created_at: str | None
     updated_at: str | None
@@ -303,7 +308,7 @@ class VmDetail(BaseModel):
 
 # 人工登记这几栏的长度上限 = vms 表的列宽，前端 Input 的 maxLength 用同一组数字
 # plan_duration 不在这里：它不收自由文本，见 PLAN_DURATIONS
-_TEXT_CAPS = {"owner_object": ("归属对象", 64), "purpose": ("用途", 128), "remark": ("备注", 255)}
+_TEXT_CAPS = {"owner_object": ("归属对象", 64), "purpose": ("用途", 500), "remark": ("备注", 255)}
 _ENUMS = {"owner_type": (OWNER_TYPES, "资产类型"), "env": (ENVS, "资产标签"),
           "importance": (IMPORTANCES, "重要等级")}
 # 这两栏库里存的是用户外键，审计要写人名；行数据里的人名来自 _SELECT_VMS 的联表列
@@ -394,6 +399,9 @@ class VmEdit(BaseModel):
         if not v:
             return None
         fixed = v.replace(" ", "")
+        # 服务工单的使用期限精确到天，保留原值供后续编辑。
+        if fixed.endswith("天") and fixed[:-1].isascii() and fixed[:-1].isdigit() and len(fixed) <= 6 and 1 <= int(fixed[:-1]) <= 36500:
+            return fixed
         if fixed not in PLAN_DURATIONS:
             raise ValueError(f"计划使用时长只能选：{'、'.join(PLAN_DURATIONS)}")
         return fixed
@@ -771,6 +779,17 @@ def _sync_one_host(cur, source: dict, inventory: pveclient.Inventory,
     否则 PVE 上回收后复用的同号机器会被写进旧行，旧行的归属与到期信息也会被新机器继承。
     """
     fetched = {vm.vmid: vm for vm in inventory.vms}
+    # 丢弃采集途中已归档的旧快照。下一轮正常认领同号新机。
+    frozen = set()
+    if source.get("fetched_after"):
+        # 在途工单依赖申请时的身份。同步不能用后来复用的 VMID 覆写待核验的原资产。
+        cur.execute("SELECT active_vm_id FROM service_recycle_runs WHERE source_host_id=%s "
+                    "AND active_vm_id IS NOT NULL", (source["id"],))
+        frozen = {r["active_vm_id"] for r in cur.fetchall()}
+        cur.execute("SELECT vmid FROM vm_archive WHERE source_host_id=%s AND archived_at>=%s",
+                    (source["id"],source["fetched_after"]))
+        for archived in cur.fetchall():
+            fetched.pop(archived["vmid"],None)
     cur.execute(
         "SELECT id, vmid, node, name, cpu, memory_mb, disk_gb, power_state, ip, "
         "created_at_pve, mac, source_host_id, missing_since FROM vms "
@@ -794,6 +813,8 @@ def _sync_one_host(cur, source: dict, inventory: pveclient.Inventory,
             _insert_vm(cur, source, vm, batch)
             created += 1
             continue
+        if row["id"] in frozen:
+            continue
         # 只有"曾经消失、现在同号又出现"才需要核对是不是同一台：一路都看得见的行，
         # 同号就是它自己。核对不出矛盾（含读不到值）按原逻辑认回，清掉 missing_since
         if row["missing_since"] is not None:
@@ -808,7 +829,7 @@ def _sync_one_host(cur, source: dict, inventory: pveclient.Inventory,
             changed += 1
 
     for vmid, row in existing.items():
-        if vmid in fetched:
+        if vmid in fetched or row["id"] in frozen:
             continue
         # 只在第一次没看见时落时间：之后每轮都没看见，起始时间不能跟着刷新，
         # 否则"数据源未见起始"永远是最近一次同步的时间，而不是真正消失的那一刻
@@ -846,15 +867,22 @@ def _hosts_to_sync() -> list[dict]:
 
 
 @router.get("/vms", response_model=list[VmOut])
-def list_vms(user: dict = Depends(current_user)):
+def list_vms(user: dict = Depends(current_user), archived: bool = False):
     """全量台账，按数据源 → 节点 → VMID 排；筛选交给前端，台数量级不需要分页。"""
     with session() as conn:
         with conn.cursor() as cur:
-            cur.execute(_SELECT_VMS + "ORDER BY h.name, v.node, v.vmid")
+            if archived:
+                from .vm_archive import archived_rows
+                return archived_rows(cur)
+            cur.execute(_SELECT_VMS + "WHERE v.asset_status<>'recycled' ORDER BY h.name, v.node, v.vmid")
             rows = cur.fetchall()
             # 规划一次读全，逐台拿去对号；规划是个位数级别的表，比一台查一次便宜
             plan = plan_rows(cur)
-            return [_vm_out(r, plan) for r in rows]
+            from .instance_workflow import builtin
+            admin = builtin(cur,user)
+            return [_vm_out(r,plan).model_copy(update={"can_apply_recycle":bool(
+                (admin or r["owner_user_id"]==user["id"]) and r["source_host_id"] and
+                r["record_source"]=="sync" and not r["superseded_at"])}) for r in rows]
 
 
 @router.post("/vms", response_model=VmOut)
@@ -917,21 +945,28 @@ def create_vm(body: VmCreate, user: dict = Depends(editor_user)):
 
 
 @router.get("/vms/{vm_id}", response_model=VmDetail)
-def get_vm(vm_id: int, user: dict = Depends(current_user)):
+def get_vm(vm_id: int, user: dict = Depends(current_user), archived: bool = False):
     with session() as conn:
         with conn.cursor() as cur:
-            row = _vm_or_404(cur, vm_id)
-            plan = plan_rows(cur)
+            if archived:
+                from .vm_archive import archived_rows
+                records = archived_rows(cur,vm_id)
+                if not records:
+                    raise HTTPException(404, "已回收资产不存在")
+                vm = records[0]
+            else:
+                vm = _vm_out(_vm_or_404(cur, vm_id), plan_rows(cur))
+            link = "archive_vm_id" if archived else "vm_id"
             cur.execute(
                 "SELECT event_type, field, old_value, new_value, operator, occurred_at "
-                "FROM vm_change_logs WHERE vm_id = %s ORDER BY occurred_at DESC, id DESC LIMIT 100",
+                f"FROM vm_change_logs WHERE {link} = %s ORDER BY occurred_at DESC, id DESC LIMIT 100",
                 (vm_id,),
             )
             logs = [LogOut(event_type=r["event_type"], field=r["field"],
                            old_value=r["old_value"], new_value=r["new_value"],
                            operator=r["operator"], occurred_at=_fmt(r["occurred_at"]))
                     for r in cur.fetchall()]
-        return VmDetail(vm=_vm_out(row, plan), logs=logs)
+        return VmDetail(vm=vm, logs=logs)
 
 
 def _ips_text(entries: list[ExtraIp]) -> str | None:
@@ -1049,6 +1084,10 @@ def toggle_vm_status(vm_id: int, body: VmStatusEdit, user: dict = Depends(editor
     """把一台机器切成在用或停用。同值直接返回，不产生审计，前端重复点也不会刷出空记录。"""
     with session() as conn:
         with conn.cursor() as cur:
+            from .vm_archive import assert_idle
+            cur.execute("SELECT id FROM vms WHERE id=%s FOR UPDATE", (vm_id,))
+            cur.fetchone()
+            assert_idle(cur,vm_id)
             row = _vm_or_404(cur, vm_id)
             plan = plan_rows(cur)
             current = row["asset_status"]
@@ -1060,10 +1099,6 @@ def toggle_vm_status(vm_id: int, body: VmStatusEdit, user: dict = Depends(editor
             if current == body.asset_status:
                 return _vm_out(row, plan)
             if body.asset_status == "in_use":
-                cur.execute("SELECT id,asset_status FROM vms WHERE id=%s FOR UPDATE", (vm_id,))
-                locked = cur.fetchone()
-                if not locked or locked["asset_status"] != current:
-                    raise HTTPException(status_code=409, detail="资产状态已变化，请刷新后重试")
                 cur.execute("SELECT id FROM recycle_items WHERE vm_id=%s AND dispose_state='pending' LIMIT 1", (vm_id,))
                 if cur.fetchone():
                     raise HTTPException(status_code=409, detail="资产存在待处置的回收申请，请先取消申请")
@@ -1104,11 +1139,11 @@ def delete_vm(vm_id: int, user: dict = Depends(editor_user)):
     """
     with session() as conn:
         with conn.cursor() as cur:
+            from .vm_archive import assert_idle
+            cur.execute("SELECT id FROM vms WHERE id=%s FOR UPDATE", (vm_id,))
+            cur.fetchone()
+            assert_idle(cur,vm_id)
             row = _vm_or_404(cur, vm_id)
-            cur.execute("SELECT asset_status FROM vms WHERE id=%s FOR UPDATE", (vm_id,))
-            locked = cur.fetchone()
-            if not locked or locked["asset_status"] != row["asset_status"]:
-                raise HTTPException(status_code=409, detail="资产状态已变化，请刷新后重试")
             if row["asset_status"] == "in_use":
                 raise HTTPException(status_code=409, detail=DELETE_IN_USE_HINT)
             cur.execute("SELECT id FROM recycle_items WHERE vm_id=%s AND dispose_state='pending' LIMIT 1", (vm_id,))
@@ -1205,6 +1240,9 @@ def _sync_all(batch: str) -> SyncReport:
                                        ok=False, error=str(e.detail)))
             continue
         try:
+            with session() as conn, conn.cursor() as cur:
+                cur.execute("SELECT NOW(6) AS started")
+                source["fetched_after"] = cur.fetchone()["started"]
             inventory = pveclient.fetch_inventory(
                 host["api_addr"], host["port"], host["realm"], host["account"], password)
         except pveclient.PveError as e:

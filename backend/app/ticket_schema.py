@@ -1,0 +1,96 @@
+"""工单表定义，同时用于初始建库和增量迁移。"""
+
+TABLES = [
+    """CREATE TABLE IF NOT EXISTS service_tickets (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        ticket_no VARCHAR(36) NOT NULL,
+        request_key VARCHAR(64) NOT NULL,
+        applicant_id BIGINT UNSIGNED NULL,
+        applicant_username VARCHAR(64) NOT NULL,
+        applicant_name VARCHAR(64) NOT NULL,
+        status VARCHAR(24) NOT NULL,
+        revision INT UNSIGNED NOT NULL DEFAULT 1,
+        attempt INT UNSIGNED NOT NULL DEFAULT 1,
+        request_json JSON NOT NULL,
+        workflow_json JSON NOT NULL,
+        approver_kind VARCHAR(8) NOT NULL,
+        approver_id BIGINT UNSIGNED NOT NULL,
+        current_step VARCHAR(32) NOT NULL,
+        progress TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        decision_json JSON NULL,
+        created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+        updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+        UNIQUE KEY uk_ticket_number (ticket_no),
+        UNIQUE KEY uk_ticket_request (applicant_username, request_key),
+        KEY idx_ticket_owner (applicant_id, created_at, id),
+        KEY idx_ticket_approver (approver_kind, approver_id, status, created_at),
+        KEY idx_ticket_status (status, created_at),
+        CONSTRAINT fk_ticket_applicant FOREIGN KEY (applicant_id) REFERENCES users(id) ON DELETE SET NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='服务工单'""",
+    """CREATE TABLE IF NOT EXISTS service_ticket_steps (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        ticket_id BIGINT UNSIGNED NOT NULL,
+        attempt INT UNSIGNED NOT NULL,
+        step_key VARCHAR(32) NOT NULL,
+        step_order SMALLINT UNSIGNED NOT NULL,
+        label VARCHAR(64) NOT NULL,
+        status VARCHAR(16) NOT NULL,
+        detail VARCHAR(500) NULL,
+        started_at DATETIME(6) NULL,
+        finished_at DATETIME(6) NULL,
+        UNIQUE KEY uk_ticket_step (ticket_id, attempt, step_key),
+        KEY idx_ticket_step_order (ticket_id, attempt, step_order),
+        CONSTRAINT fk_ticket_step FOREIGN KEY (ticket_id) REFERENCES service_tickets(id) ON DELETE RESTRICT
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='工单步骤及完成情况'""",
+    """CREATE TABLE IF NOT EXISTS service_ticket_events (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        ticket_id BIGINT UNSIGNED NOT NULL,
+        attempt INT UNSIGNED NOT NULL,
+        event_type VARCHAR(32) NOT NULL,
+        actor_id BIGINT UNSIGNED NULL,
+        actor_name VARCHAR(128) NOT NULL,
+        detail TEXT NULL,
+        payload JSON NULL,
+        created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+        KEY idx_ticket_event (ticket_id, id),
+        KEY idx_ticket_actor (actor_id, ticket_id),
+        CONSTRAINT fk_ticket_event FOREIGN KEY (ticket_id) REFERENCES service_tickets(id) ON DELETE RESTRICT,
+        CONSTRAINT fk_ticket_actor FOREIGN KEY (actor_id) REFERENCES users(id) ON DELETE SET NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='工单不可覆盖的操作记录'""",
+    """CREATE TABLE IF NOT EXISTS service_ticket_candidates (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        ticket_id BIGINT UNSIGNED NOT NULL,
+        attempt INT UNSIGNED NOT NULL,
+        source_host_id BIGINT UNSIGNED NOT NULL,
+        source_name VARCHAR(64) NOT NULL,
+        node_name VARCHAR(64) NOT NULL,
+        storage_name VARCHAR(128) NOT NULL,
+        template_id BIGINT UNSIGNED NOT NULL,
+        template_vmid INT UNSIGNED NOT NULL,
+        rank_no INT UNSIGNED NOT NULL,
+        collected_at VARCHAR(32) NOT NULL,
+        UNIQUE KEY uk_ticket_candidate (ticket_id, attempt, source_host_id, node_name, storage_name),
+        KEY idx_ticket_candidate_rank (ticket_id, attempt, rank_no),
+        CONSTRAINT fk_ticket_candidate FOREIGN KEY (ticket_id) REFERENCES service_tickets(id) ON DELETE RESTRICT
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='工单资源候选快照'""",
+    """CREATE TABLE IF NOT EXISTS service_ticket_reservations (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        ticket_id BIGINT UNSIGNED NOT NULL,
+        source_host_id BIGINT UNSIGNED NOT NULL,
+        vmid INT UNSIGNED NOT NULL,
+        ip VARCHAR(45) NOT NULL,
+        created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+        UNIQUE KEY uk_reservation_ticket (ticket_id),
+        UNIQUE KEY uk_reservation_ip (ip),
+        UNIQUE KEY uk_reservation_vmid (source_host_id, vmid),
+        CONSTRAINT fk_ticket_reservation FOREIGN KEY (ticket_id) REFERENCES service_tickets(id) ON DELETE RESTRICT
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='未释放的工单地址与虚拟机编号预留'""",
+]
+
+ASSESSMENTS = """CREATE TABLE IF NOT EXISTS service_ticket_assessments (
+        ticket_id BIGINT UNSIGNED PRIMARY KEY,
+        due_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+        runs INT UNSIGNED NOT NULL DEFAULT 0,
+        KEY idx_assessment_due (due_at, ticket_id),
+        CONSTRAINT fk_assessment_ticket FOREIGN KEY (ticket_id) REFERENCES service_tickets(id) ON DELETE RESTRICT
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='待评估工单、下次调度时间及领取次数'"""

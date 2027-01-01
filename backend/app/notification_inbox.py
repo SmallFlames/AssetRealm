@@ -387,7 +387,7 @@ def _reconcile_due(cur, origin: str) -> int:
         status = f"已逾期 {abs(remaining)} 天" if remaining < 0 else ("今日到期" if remaining == 0 else f"还剩 {remaining} 天")
         _, was_created = _create_event(
             cur, open_key=key, kind="due", severity=severity, title=f"{label} {'已逾期' if remaining < 0 else '今日到期' if remaining == 0 else '即将到期'}",
-            detail=f"到期日 {expiry}，{status}。", target=label, vm_id=row["id"],
+            detail=f"到期日 {expiry}，{status}。如不再使用，请先停用资产，再前往服务目录申请虚拟机回收。", target=label, vm_id=row["id"],
             source_host_id=row["source_host_id"], observed_at=row["expiry_date"],
             payload={"expiry_date": expiry, "days_left": row["days_left"], "ip": row["ip"], "node": row["node"], "vmid": row["vmid"]}, origin=origin,
         )

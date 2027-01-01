@@ -63,7 +63,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import pymysql
 from apscheduler.schedulers.blocking import BlockingScheduler
 
-from . import jobs, ledger, liveness, notification_inbox, resource_metrics
+from . import recycle_worker, instance_worker, jobs, ledger, liveness, notification_inbox, resource_metrics, service_tickets
 from .config import settings
 from .db import session
 from .logger import get_logger, setup_logging, set_batch
@@ -229,6 +229,13 @@ def build() -> BlockingScheduler:
                       coalesce=True, max_instances=1)
     scheduler.add_job(_notification_tick, trigger="interval", seconds=60,
                       id="__notification_inbox__", name="通知事件与投递", coalesce=True,
+                      max_instances=1)
+    scheduler.add_job(recycle_worker.run_due, trigger="interval", seconds=3,
+                      id="instance_recycle", name="虚拟机回收", max_instances=1, coalesce=True)
+    scheduler.add_job(instance_worker.run_due, trigger="interval", seconds=3,
+                      id="instance_creation", max_instances=1, coalesce=True)
+    scheduler.add_job(service_tickets.assess_due, trigger="interval", seconds=3,
+                      id="__ticket_assessments__", name="虚拟机工单资源评估", coalesce=True,
                       max_instances=1)
     scheduler.add_job(_mail_tick, trigger="interval", seconds=5,
                       id="__notification_mail__", name="邮件队列投递", coalesce=True,

@@ -21,14 +21,15 @@ SCHEMA_FILE = SQL_DIR / "01_schema.sql"
 SEED_FILE = SQL_DIR / "02_seed.sql"
 
 # 初始化时必须存在的表（缺一即判定数据库不完整）
-EXPECTED_TABLES = {
+RECYCLE_TABLES = {"service_recycle_runs", "vm_archive", "vm_archive_history"}
+EXPECTED_TABLES = RECYCLE_TABLES | {
     "teams", "users", "projects", "project_members", "pve_hosts", "vms", "vm_ips", "vm_credentials", "vm_change_logs",
     "liveness_checks", "network_segments", "ip_scan_results", "recycle_items",
     "notifications", "system_settings", "nav_menus", "user_preferences", "reminder_reads",
     "notification_reads", "notification_events", "notification_recipients", "notification_deliveries", "notification_actions",
     "hw_probe_logs", "scan_schedules", "scan_schedule_segments", "segment_ip_overrides",
     "scheduled_jobs", "scheduled_job_segments", "job_runs", "email_logs", "scheduler_state",
-    "node_storage_focus",
+    "node_storage_focus", "system_templates", "service_workflow_config",
     "db_meta",
 }
 

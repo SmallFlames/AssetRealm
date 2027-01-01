@@ -184,7 +184,7 @@ NO_IP_BLANK = "登记时未填地址"
 NO_IP_JOB = "平台任务，不对应机器"
 
 # 「一台机器」的钥匙：数据源 → 节点 → VMID，三栏一起算才认得出是谁。
-# 现场四台数据源里三台节点同名 hexadb，VMID 100 就在两个集群上各有一台，只按后两栏聚合
+# 现场四台数据源里三台节点同名 node-01，VMID 100 就在两个集群上各有一台，只按后两栏聚合
 # 会把它们当成一台；手动登记的机器没有数据源（快照为空），它与同步行也不是一台机器。
 # 键里不许留 NULL：COUNT(DISTINCT a,b,c) 会整行跳过含 NULL 的行，`(a,b,c) IN ((NULL,..))`
 # 永不成立——那样「共几台」会少数、那一组还会静默显示成「已注销」。所以先归到哨兵，
@@ -281,7 +281,7 @@ def _where(types: list[str] | None, operator: str | None, q: str | None,
                 "COALESCE(vm_snapshot_node, '')", "CAST(COALESCE(vm_snapshot_vmid, 0) AS CHAR)",
                 "COALESCE(field, '')", "COALESCE(old_value, '')", "COALESCE(new_value, '')"]
         # §8.1 那一条「关键词搜资产名称」对非机器的行来说搜的就是对象当时的名字：
-        # 有人筛 "hexadb" 要能把动过那台数据源的三次修改都捞出来，即使那一行没有 VM 快照。
+        # 有人筛 "node-01" 要能把动过那台数据源的三次修改都捞出来，即使那一行没有 VM 快照。
         cols.append("COALESCE(object_label, '')")
         if q_operator:
             cols.append("operator")

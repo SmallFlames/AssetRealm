@@ -1,24 +1,9 @@
-"""
-回收清单：到期资产的处置流水。
-
-一台机器进清单有两条路，判据只在本模块写一次：
-  - manual    人工标记（唯一由人新建的条目，落 recycle_items，状态待处置）
-  - expired   到期日已过（读时现算，不落库——没有排程器，就不该有"某次扫描记下了"的假证据）
-
-无主资产不进清单（2026-11-20 回收清单任务书口径）：只有有归属且到期的资产才具备准入资格，
-台账读不出负责人的机器属于其他资产管理场景。判据不落库，跟着台账现值当天变——补上负责人、
-改了到期日，这台机器就自己出清单，不需要谁去"清理"一条自动记录。
-
-落库的只有人的动作：标记、确认已处置、取消、延期。已取消的条目等于申请作废，不再出现在清单上。
-
-台账那一栏只被一件事写：确认已处置 → 'recycled'。标记与取消都不动它（用户口径），
-所以 'to_recycle' 这一档目前仍没有写入者，清单也不依赖它——要不要处置由这张表自己说。
-
-运维是在 PVE 侧手动删的机器，平台对 PVE 只读：'已闭环' 记的是"人确认处置完了"这个结论，
-不是平台动过手的证据。
+"""到期资产按台账现值计算，主动回收仅在工单完成时写入清单。
+保留历史人工标记、取消、延期与人工处置。两种处置共用只读台账归档。
 """
 from __future__ import annotations
 
+import json
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -30,6 +15,7 @@ from .ledger import ASSET_STATUSES, _log_manual
 from .liveness import (LIVENESS_LABEL, REASON_SQL, RECYCLED_KEY, RECYCLED_LABEL,
                        liveness_of)
 from .logger import get_logger
+from . import vm_archive
 
 log = get_logger("recycle")
 
@@ -80,7 +66,8 @@ _VM_IDENTITY = "v.name AS name, v.node AS node, v.vmid AS vmid"
 # 台账注销后 vm_id 被置空、v 那侧全 NULL，快照三栏顶上；注销的机器不算"无主"——
 # 那是台账没了，不是没人管
 _Q_ITEMS = (
-    "SELECT r.id AS id, r.reason AS origin, "
+    "SELECT r.id AS id, r.reason AS origin, a.snapshot AS archive_snapshot, a.id AS archive_id, "
+    "rt.ticket_no AS recycle_ticket, "
     "r.application_reason AS application_reason, "
     "r.dispose_state AS dispose_state, r.marked_at AS marked_at, r.deadline AS deadline, "
     "r.disposed_at AS disposed_at, r.dispose_note AS dispose_note, "
@@ -92,6 +79,8 @@ _Q_ITEMS = (
     "mu.display_name AS marked_by_name, du.display_name AS disposed_by_name, "
     "(v.id IS NOT NULL AND " + _OWNERLESS + ") AS ownerless "
     "FROM recycle_items r "
+    "LEFT JOIN vm_archive a ON a.id=r.archive_vm_id "
+    "LEFT JOIN service_tickets rt ON rt.id=a.ticket_id "
     "LEFT JOIN vms v ON v.id = r.vm_id "
     "LEFT JOIN vm_credentials c ON c.vm_id = v.id "
     "LEFT JOIN users ou ON ou.id = v.owner_user_id "
@@ -161,6 +150,8 @@ class RecycleItem(BaseModel):
     disposed_at: str | None
     dispose_note: str | None
     workflow_stage: str | None = None
+    recycle_ticket: str | None = None
+    archive_id: int | None = None
 
 
 class RecycleSummary(BaseModel):
@@ -309,6 +300,11 @@ def _overdue(expiry, today: date) -> int | None:
 
 
 def _row_out(r: dict, today: date) -> RecycleItem:
+    if r.get("archive_snapshot"):
+        snap = json.loads(r["archive_snapshot"])
+        r = dict(r, owner_name=snap.get("owner_user"),owner_object=snap.get("owner_object"),
+                 ip=snap.get("ip"), env=snap.get("env"), plan_duration=snap.get("plan_duration"),
+                 asset_status="recycled",expiry_date=date.fromisoformat(snap["expiry_date"]) if snap.get("expiry_date") else None)
     expiry = r.get("expiry_date")
     origin = r["origin"]
     state = r.get("dispose_state")
@@ -321,12 +317,12 @@ def _row_out(r: dict, today: date) -> RecycleItem:
     live = r.get("vm_id") is not None
     # 已回收的行传 asset_status 进去：探测早已停止，库里留的是停止前最后一次结论，
     # 这一栏不能再把它当现状说（与台账那一列同一只函数，同一个结论）
-    live_key = None if not live else liveness_of(
+    live_key = None if not live and not r.get("archive_id") else liveness_of(
         r.get("pwd_check"), r.get("power_state"), bool(r.get("has_pwd")),
         r.get("probe_reason"), status)
     return RecycleItem(
         id=r.get("id"),
-        vm_id=r.get("vm_id"),
+        vm_id=r.get("vm_id"), archive_id=r.get("archive_id"), recycle_ticket=r.get("recycle_ticket"),
         live=live,
         name=r.get("name"),
         node=r.get("node"),
@@ -338,7 +334,7 @@ def _row_out(r: dict, today: date) -> RecycleItem:
         liveness_label=(RECYCLED_LABEL if live_key == RECYCLED_KEY
                         else LIVENESS_LABEL[live_key] if live_key else LIVENESS_LABEL["no_ledger"]),
         origin=origin,
-        origin_label=ORIGIN_LABEL.get(origin, origin),
+        origin_label="主动申请" if r.get("recycle_ticket") and origin=="manual" else ORIGIN_LABEL.get(origin, origin),
         application_reason=r.get("application_reason"),
         ownerless=bool(r.get("ownerless")),
         owner_object=r.get("owner_object"),
@@ -457,7 +453,13 @@ def recycle_permissions(user: dict = Depends(current_user)):
     with session() as conn:
         with conn.cursor() as cur:
             manager = _is_management(cur, user["id"])
-    return {"can_apply": manager or user.get("role") in ("admin", "editor"), "can_manage": manager}
+            from .instance_workflow import builtin
+            can_apply = builtin(cur,user)
+            if not can_apply:
+                cur.execute("SELECT 1 FROM vms WHERE owner_user_id=%s AND record_source='sync' "
+                            "AND superseded_at IS NULL AND asset_status='stopped' LIMIT 1",(user["id"],))
+                can_apply = bool(cur.fetchone())
+    return {"can_apply": can_apply, "can_manage": manager}
 
 
 @router.get("/recycle/vms/{vm_id}/application", response_model=RecycleItem | None)
@@ -551,6 +553,7 @@ def _confirm_dispose(cur, vm_id: int, user: dict, note: str | None,
     返回这条机器的条目 id（前端只用来判断成功，不拿它再查一次）。
     """
     vm = _get_vm(cur, vm_id, lock=True)
+    vm_archive.assert_idle(cur, vm_id)
     if vm["asset_status"] == "in_use":
         raise HTTPException(status_code=409, detail="请先停用资产，再确认处置")
     item = _open_item(cur, vm_id)
@@ -570,38 +573,21 @@ def _confirm_dispose(cur, vm_id: int, user: dict, note: str | None,
         log.info("recycle_item_disposed by=%s item=%s vm=%s(%s/%s) prev_status=%s reason=%s",
                  user["username"], item["id"], vm["name"], vm["node"], vm["vmid"],
                  ASSET_STATUSES.get(vm["asset_status"], vm["asset_status"]), item["reason"])
+        vm_archive.archive(cur,vm_id,"manual")
         return item["id"]
     if vm["asset_status"] == "recycled":
         raise HTTPException(status_code=409, detail="这台已登记为已回收，不必再确认")
     origin = _derived_origin(cur, vm_id)
     if not origin:
         raise HTTPException(status_code=409, detail="这台不在回收清单上")
-    return _dispose(cur, vm, user, note, origin, days, prev=None)
+    item_id = _dispose(cur, vm, user, note, origin, days, prev=None)
+    vm_archive.archive(cur,vm_id,"manual")
+    return item_id
 
 
-@router.post("/recycle/items", response_model=RecycleItem)
+@router.post("/recycle/items", deprecated=True)
 def mark_item(body: MarkIn, user: dict = Depends(current_user)):
-    """人工标记待回收：只落一条待处置条目，台账那一栏不动。"""
-    with session() as conn:
-        with conn.cursor() as cur:
-            if user.get("role") not in ("admin", "editor") and not _is_management(cur, user["id"]):
-                raise HTTPException(status_code=403, detail="仅资产登记人或系统管理组成员可以申请回收")
-            vm = _get_vm(cur, body.vm_id, lock=True)
-            if vm["asset_status"] == "recycled":
-                raise HTTPException(status_code=409, detail="这台已登记为已回收，不必再标记")
-            if vm["asset_status"] == "in_use":
-                raise HTTPException(status_code=409, detail="请先停用资产，再申请回收")
-            if vm["missing_since"] is not None:
-                raise HTTPException(status_code=409, detail="数据源中已无法找到该资产，无法申请回收")
-            if _open_item(cur, vm["id"]):
-                raise HTTPException(status_code=409, detail="这台已在回收清单里待处置")
-            days = _deadline_days(cur)
-            item_id = _insert_item(cur, vm, "manual", user, body.note, days, disposed=False)
-            _log_manual(cur, vm, "回收处置", None, "已标记待回收：" + body.note, user)
-            log.info("recycle_marked_pending by=%s vm=%s(%s/%s) deadline_days=%s",
-                     user["username"], vm["name"], vm["node"], vm["vmid"],
-                     days if days is not None else "not_configured")
-            return _item_out(cur, item_id, _today(cur))
+    raise HTTPException(409, "请在服务目录确认销毁范围并提交虚拟机回收工单")
 
 
 @router.post("/recycle/dispose", response_model=RecycleItem)
@@ -631,7 +617,8 @@ def extend_item(body: ExtendIn, user: dict = Depends(current_user)):
     with session() as conn:
         with conn.cursor() as cur:
             _require_management(cur, user)
-            vm = _get_vm(cur, body.vm_id)
+            vm = _get_vm(cur, body.vm_id, lock=True)
+            vm_archive.assert_idle(cur,body.vm_id)
             if vm["asset_status"] == "recycled":
                 raise HTTPException(status_code=409, detail="这台已登记为已回收，不能再延期")
             today = _today(cur)

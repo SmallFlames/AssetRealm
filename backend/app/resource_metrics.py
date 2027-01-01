@@ -194,11 +194,13 @@ def resource_overview(range: str = Query("24h", pattern="^(1h|24h|7d)$"),
         with conn.cursor() as cur:
             cur.execute("SELECT NOW() AS now")
             now = cur.fetchone()["now"]
+            start = (now - timedelta(hours=hours)).replace(second=0, microsecond=0)
+            start -= timedelta(minutes=start.minute % (60 if range == "7d" else 5))
             cur.execute("SELECT id, name FROM pve_hosts WHERE status <> 'disabled' ORDER BY id")
             sources = cur.fetchall()
             cur.execute("SELECT id, source_host_id, sample_kind, sampled_at, success, payload, error "
-                        "FROM resource_samples WHERE sampled_at >= DATE_SUB(NOW(), INTERVAL %s HOUR) "
-                        "ORDER BY sampled_at, id", (hours,))
+                        "FROM resource_samples WHERE sampled_at >= %s AND sampled_at <= %s "
+                        "ORDER BY sampled_at, id", (start, now))
             samples = cur.fetchall()
             cur.execute("SELECT COALESCE(MAX(id), 0) AS version FROM resource_samples")
             version = cur.fetchone()["version"]
@@ -229,10 +231,13 @@ def resource_overview(range: str = Query("24h", pattern="^(1h|24h|7d)$"),
     stats = _aggregate(current_nodes)
     risks = []
     for n in current_nodes:
-        memory = round(n["mem_used"] / n["mem_total"] * 100, 1) if n.get("mem_total") else None
-        if (n.get("cpu") is not None and n["cpu"] >= THRESHOLD) or (memory is not None and memory >= THRESHOLD):
+        memory = n["mem_used"] / n["mem_total"] * 100 if n.get("mem_total") and n.get("mem_used") is not None else None
+        cpu = n.get("cpu") if n.get("threads") else None
+        if (cpu is not None and cpu >= THRESHOLD) or (memory is not None and memory >= THRESHOLD):
             risks.append({"node": n["node"], "source_id": n["source_id"], "source_name": n["source_name"],
-                          "cpu": n["cpu"], "memory": memory})
+                          "cpu": cpu, "memory": round(memory, 1) if memory is not None else None,
+                          "cpu_high": cpu is not None and cpu >= THRESHOLD,
+                          "memory_high": memory is not None and memory >= THRESHOLD})
     risks.sort(key=lambda n: max(n["cpu"] or 0, n["memory"] or 0), reverse=True)
     trend = []
     for at, rows in sorted(buckets.items()):
@@ -247,8 +252,7 @@ def resource_overview(range: str = Query("24h", pattern="^(1h|24h|7d)$"),
     # Insert missing intervals so a stopped scheduler or missing collection is visible as a gap.
     by_time = {item.pop("bucket"): item for item in trend}
     step = timedelta(minutes=60 if range == "7d" else 5)
-    cursor = (now - timedelta(hours=hours)).replace(second=0, microsecond=0)
-    cursor -= timedelta(minutes=cursor.minute % (60 if range == "7d" else 5))
+    cursor = start
     trend = []
     while cursor <= now:
         label = cursor.strftime("%Y-%m-%d %H:%M")
@@ -272,7 +276,7 @@ def resource_overview(range: str = Query("24h", pattern="^(1h|24h|7d)$"),
             "sources": all_sources, "source_count": len(sources), "unavailable": unavailable,
             "nodes": len(current_nodes), "node_options": [
                 {"source_id": n["source_id"], "node": n["node"], "source_name": n["source_name"]}
-                for n in current_nodes], "stats": stats, "risks": risks[:5],
+                for n in current_nodes], "stats": stats, "risks": risks,
             "storage_high": len(storage_pools), "storage_missing": storage_missing,
             "storage_risks": storage_pools[:5],
             "trend": trend, "threshold": THRESHOLD}

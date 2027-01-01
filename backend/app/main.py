@@ -36,6 +36,11 @@ from .nodes import router as nodes_router
 from .notification_inbox import bootstrap_cutover, router as notify_router
 from .overview import router as overview_router
 from .resource_metrics import router as resource_metrics_router
+from .system_templates import router as system_templates_router
+from .service_workflows import router as service_workflows_router
+from .instance_workflow import router as instance_router
+from .service_tickets import router as service_tickets_router
+from .recycle_tickets import router as recycle_tickets_router
 
 log = get_logger("api")
 
@@ -119,6 +124,11 @@ app.include_router(mail_router, prefix="/api")
 app.include_router(notify_router, prefix="/api")
 app.include_router(overview_router, prefix="/api")
 app.include_router(resource_metrics_router, prefix="/api")
+app.include_router(system_templates_router, prefix="/api")
+app.include_router(service_workflows_router, prefix="/api")
+app.include_router(instance_router, prefix="/api")
+app.include_router(recycle_tickets_router, prefix="/api")
+app.include_router(service_tickets_router, prefix="/api")
 
 
 @app.exception_handler(RequestValidationError)

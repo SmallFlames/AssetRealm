@@ -99,7 +99,7 @@ _ADDR_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 def _valid_host(host: str) -> str:
     """域名或 IPv4 字面量，不接受 `smtp://` 前缀与端口混写。"""
     if not _HOST_RE.match(host) or host.startswith(".") or host.endswith("."):
-        raise ValueError("SMTP 服务器地址请写成 smtp.example.com 或 192.0.2.1 这样，不带协议头")
+        raise ValueError("SMTP 服务器地址请写成 smtp.example.com 或 192.168.1.1 这样，不带协议头")
     return host
 
 

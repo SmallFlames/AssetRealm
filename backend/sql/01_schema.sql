@@ -93,6 +93,21 @@ CREATE TABLE IF NOT EXISTS pve_hosts (
   UNIQUE KEY uk_hosts_name (name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='PVE 主机接入（只读账户）';
 
+-- 已登记的系统模板；只保存引用信息，不创建或删除 PVE 中的虚拟机。
+CREATE TABLE IF NOT EXISTS system_templates (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  source_host_id BIGINT UNSIGNED NOT NULL,
+  os VARCHAR(50) NOT NULL,
+  vmid INT UNSIGNED NOT NULL,
+  size INT UNSIGNED NOT NULL COMMENT '系统盘下限 GB',
+  enabled TINYINT NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_system_template_source_os (source_host_id, os),
+  UNIQUE KEY uk_system_template_source_vmid (source_host_id, vmid),
+  CONSTRAINT fk_system_template_host FOREIGN KEY (source_host_id) REFERENCES pve_hosts(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='虚拟机系统模板登记';
+
 -- 4. 虚拟机台账主表
 CREATE TABLE IF NOT EXISTS vms (
   id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -115,7 +130,7 @@ CREATE TABLE IF NOT EXISTS vms (
   owner_user_id    BIGINT UNSIGNED NULL,
   env              ENUM('prod','test','dev','demo') NULL,
   importance       ENUM('core','important','normal') NULL,
-  purpose          VARCHAR(128) NULL COMMENT '用途',
+  purpose          VARCHAR(500) NULL COMMENT '用途',
   remark           VARCHAR(255) NULL,
   plan_duration    VARCHAR(32) NULL COMMENT '计划使用时长',
   expiry_date      DATE NULL COMMENT '到期日',
@@ -171,9 +186,95 @@ CREATE TABLE IF NOT EXISTS vm_credentials (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='VM Root 凭据与探测状态';
 
 -- 6. 审计日志（核心：四类事件流）
+CREATE TABLE IF NOT EXISTS service_tickets (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        kind VARCHAR(24) NOT NULL DEFAULT 'create',
+        ticket_no VARCHAR(36) NOT NULL,
+        request_key VARCHAR(64) NOT NULL,
+        applicant_id BIGINT UNSIGNED NULL,
+        applicant_username VARCHAR(64) NOT NULL,
+        applicant_name VARCHAR(64) NOT NULL,
+        status VARCHAR(24) NOT NULL,
+        revision INT UNSIGNED NOT NULL DEFAULT 1,
+        attempt INT UNSIGNED NOT NULL DEFAULT 1,
+        request_json JSON NOT NULL,
+        workflow_json JSON NOT NULL,
+        approver_kind VARCHAR(8) NOT NULL,
+        approver_id BIGINT UNSIGNED NOT NULL,
+        current_step VARCHAR(32) NOT NULL,
+        progress TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        decision_json JSON NULL,
+        created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+        updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+        UNIQUE KEY uk_ticket_number (ticket_no),
+        UNIQUE KEY uk_ticket_request (applicant_username, request_key),
+        KEY idx_ticket_owner (applicant_id, created_at, id),
+        KEY idx_ticket_approver (approver_kind, approver_id, status, created_at),
+        KEY idx_ticket_status (status, created_at),
+        CONSTRAINT fk_ticket_applicant FOREIGN KEY (applicant_id) REFERENCES users(id) ON DELETE SET NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='服务工单';
+
+CREATE TABLE IF NOT EXISTS service_recycle_runs (
+        ticket_id BIGINT UNSIGNED PRIMARY KEY,
+        vm_id BIGINT UNSIGNED NOT NULL COMMENT '申请时的台账 ID，归档后仍使用同一 ID',
+        source_host_id BIGINT UNSIGNED NOT NULL,
+        vmid INT UNSIGNED NOT NULL,
+        owner_user_id BIGINT UNSIGNED NULL,
+        state ENUM('review','returned','active','manual','completed','cancelled') NOT NULL,
+        active_vm_id BIGINT UNSIGNED GENERATED ALWAYS AS
+            (IF(state IN ('completed','cancelled'), NULL, vm_id)) STORED,
+        step_key VARCHAR(24) NOT NULL,
+        phase ENUM('ready','submitting','polling') NOT NULL DEFAULT 'ready',
+        instance_uuid VARCHAR(64) NULL,
+        actual_node VARCHAR(64) NULL,
+        upid VARCHAR(256) NULL,
+        due_at DATETIME(6) NULL,
+        claim_seq BIGINT UNSIGNED NOT NULL DEFAULT 0,
+        unknown_since DATETIME(6) NULL,
+        shutdown_deadline DATETIME(6) NULL,
+        reviewer_id BIGINT UNSIGNED NULL,
+        failure_step VARCHAR(24) NULL,
+        created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+        updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+        UNIQUE KEY uk_recycle_active_vm (active_vm_id),
+        KEY idx_recycle_due (state,due_at,ticket_id),
+        KEY idx_recycle_owner (owner_user_id,ticket_id),
+        KEY idx_recycle_target (source_host_id,vmid,state),
+        CONSTRAINT fk_recycle_ticket FOREIGN KEY (ticket_id) REFERENCES service_tickets(id) ON DELETE RESTRICT
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='虚拟机回收工单与 PVE 操作状态';
+
+CREATE TABLE IF NOT EXISTS vm_archive (
+        id BIGINT UNSIGNED PRIMARY KEY COMMENT '原台账主键，不复用',
+        source_host_id BIGINT UNSIGNED NULL,
+        node VARCHAR(64) NOT NULL,
+        vmid INT UNSIGNED NOT NULL,
+        name VARCHAR(128) NOT NULL,
+        ip VARCHAR(45) NULL,
+        owner_user_id BIGINT UNSIGNED NULL,
+        ticket_id BIGINT UNSIGNED NULL,
+        origin ENUM('ticket','manual','legacy') NOT NULL,
+        recycled_at DATETIME(6) NOT NULL,
+        archived_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+        snapshot JSON NOT NULL COMMENT '回收时的台账、归属、网络与附加地址，不含凭据',
+        UNIQUE KEY uk_archive_ticket (ticket_id),
+        KEY idx_archive_time (recycled_at,id),
+        KEY idx_archive_source (source_host_id,archived_at,vmid),
+        KEY idx_archive_ip (ip),
+        KEY idx_archive_owner (owner_user_id,recycled_at),
+        CONSTRAINT fk_archive_ticket FOREIGN KEY (ticket_id) REFERENCES service_tickets(id) ON DELETE RESTRICT
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='已回收虚拟机只读台账';
+
+CREATE TABLE IF NOT EXISTS vm_archive_history (
+        vm_id BIGINT UNSIGNED PRIMARY KEY,
+        checks_json JSON NOT NULL,
+        reminder_reads_json JSON NOT NULL,
+        CONSTRAINT fk_archive_history FOREIGN KEY (vm_id) REFERENCES vm_archive(id) ON DELETE RESTRICT
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='回收前的探测及提醒阅读历史';
+
 CREATE TABLE IF NOT EXISTS vm_change_logs (
   id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   vm_id            BIGINT UNSIGNED NULL COMMENT 'VM 删除后置空，日志保留',
+  archive_vm_id BIGINT UNSIGNED NULL,
   vm_snapshot_name VARCHAR(128) NULL,
   vm_snapshot_source_host_id BIGINT UNSIGNED NULL
                    COMMENT '变更发生时这条台账钉在哪个数据源上；手动登记的机器没有数据源，留空',
@@ -208,7 +309,9 @@ CREATE TABLE IF NOT EXISTS vm_change_logs (
   KEY idx_logs_batch (batch_no),
   KEY idx_logs_object (object_type, occurred_at),
   KEY idx_logs_operator (operator, occurred_at),
-  CONSTRAINT fk_logs_vm FOREIGN KEY (vm_id) REFERENCES vms(id) ON DELETE SET NULL
+  CONSTRAINT fk_logs_vm FOREIGN KEY (vm_id) REFERENCES vms(id) ON DELETE SET NULL,
+  KEY idx_vm_change_logs_archive (archive_vm_id),
+  CONSTRAINT fk_vm_change_logs_archive FOREIGN KEY (archive_vm_id) REFERENCES vm_archive(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='审计日志：仅插入，禁止 UPDATE/DELETE';
 
 -- 7. 存活检测留痕
@@ -280,6 +383,7 @@ CREATE TABLE IF NOT EXISTS ip_scan_results (
 CREATE TABLE IF NOT EXISTS recycle_items (
   id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   vm_id            BIGINT UNSIGNED NULL,
+  archive_vm_id BIGINT UNSIGNED NULL,
   vm_snapshot_name VARCHAR(128) NULL,
   vm_snapshot_node VARCHAR(64)  NULL,
   vm_snapshot_vmid INT          NULL,
@@ -298,7 +402,9 @@ CREATE TABLE IF NOT EXISTS recycle_items (
   KEY idx_recycle_vm (vm_id),
   CONSTRAINT fk_recycle_vm      FOREIGN KEY (vm_id)      REFERENCES vms(id)   ON DELETE SET NULL,
   CONSTRAINT fk_recycle_marked  FOREIGN KEY (marked_by)  REFERENCES users(id) ON DELETE SET NULL,
-  CONSTRAINT fk_recycle_dispose FOREIGN KEY (disposed_by) REFERENCES users(id) ON DELETE SET NULL
+  CONSTRAINT fk_recycle_dispose FOREIGN KEY (disposed_by) REFERENCES users(id) ON DELETE SET NULL,
+  KEY idx_recycle_items_archive (archive_vm_id),
+  CONSTRAINT fk_recycle_items_archive FOREIGN KEY (archive_vm_id) REFERENCES vm_archive(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='回收处置记录，实际删除在 PVE 侧执行';
 
 -- 11. 通知中心
@@ -367,6 +473,7 @@ CREATE TABLE IF NOT EXISTS notification_events (
   resource_id VARCHAR(64) NULL,
   resource_label VARCHAR(255) NULL,
   vm_id BIGINT UNSIGNED NULL,
+  archive_vm_id BIGINT UNSIGNED NULL,
   source_host_id BIGINT UNSIGNED NULL,
   observed_at DATETIME NULL COMMENT '源事实的观测时刻；切换基线可早于事件创建时刻',
   origin ENUM('live','cutover') NOT NULL DEFAULT 'live',
@@ -389,7 +496,9 @@ CREATE TABLE IF NOT EXISTS notification_events (
   KEY idx_notification_events_vm (vm_id, created_at),
   CONSTRAINT fk_notification_events_vm FOREIGN KEY (vm_id) REFERENCES vms(id) ON DELETE SET NULL,
   CONSTRAINT fk_notification_events_source FOREIGN KEY (source_host_id) REFERENCES pve_hosts(id) ON DELETE SET NULL,
-  CONSTRAINT fk_notification_events_claimed FOREIGN KEY (claimed_by) REFERENCES users(id) ON DELETE SET NULL
+  CONSTRAINT fk_notification_events_claimed FOREIGN KEY (claimed_by) REFERENCES users(id) ON DELETE SET NULL,
+  KEY idx_notification_events_archive (archive_vm_id),
+  CONSTRAINT fk_notification_events_archive FOREIGN KEY (archive_vm_id) REFERENCES vm_archive(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='通知事件：一件可追溯事实一行';
 
 CREATE TABLE IF NOT EXISTS notification_recipients (
@@ -460,6 +569,14 @@ CREATE TABLE IF NOT EXISTS system_settings (
   updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uk_setting_key (setting_key)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='可视化配置项';
+
+CREATE TABLE IF NOT EXISTS service_workflow_config (
+  id TINYINT UNSIGNED PRIMARY KEY,
+  config_json JSON NOT NULL,
+  revision INT UNSIGNED NOT NULL DEFAULT 0,
+  updated_by VARCHAR(64) NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='服务流程配置';
 
 -- 13. 前端导航菜单（两级：分组 + 菜单项）
 CREATE TABLE IF NOT EXISTS nav_menus (
@@ -641,7 +758,7 @@ CREATE TABLE IF NOT EXISTS scheduler_state (
 --      为什么一栏 JSON 数组而不是子表：存储池不是库里的引用（没有 storages 表，名字来自 PVE
 --      现读），删一个池不该由外键来动这一行；与 user_preferences.value_json 同一做法。
 CREATE TABLE IF NOT EXISTS node_storage_focus (
-  source_host_id BIGINT UNSIGNED NOT NULL COMMENT '哪个数据源。节点名跨集群会重复（现场两个集群都叫 hexadb），只按节点名会把两台并成一台',
+  source_host_id BIGINT UNSIGNED NOT NULL COMMENT '哪个数据源。节点名跨集群会重复（现场两个集群都叫 node-01），只按节点名会把两台并成一台',
   node           VARCHAR(64) NOT NULL COMMENT 'PVE 节点名。读不到节点清单的那一台不进这张表——它本轮也没有存储池可关注',
   storage_names  JSON NOT NULL COMMENT '关注哪几个存储池，存 PVE 的 storage id 而不是显示名。空数组 = 明确一个都不关注；没有这一行 = 自动选择',
   updated_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '最后一次改的时刻；是谁改的去审计页查，这里不抄第二份',
@@ -673,3 +790,141 @@ CREATE TABLE IF NOT EXISTS resource_samples (
 ALTER TABLE teams
   ADD CONSTRAINT fk_teams_leader FOREIGN KEY (leader_user_id)
   REFERENCES users(id) ON DELETE SET NULL;
+
+-- 服务工单及步骤
+
+
+CREATE TABLE IF NOT EXISTS service_ticket_steps (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        ticket_id BIGINT UNSIGNED NOT NULL,
+        attempt INT UNSIGNED NOT NULL,
+        step_key VARCHAR(32) NOT NULL,
+        step_order SMALLINT UNSIGNED NOT NULL,
+        label VARCHAR(64) NOT NULL,
+        status VARCHAR(16) NOT NULL,
+        detail VARCHAR(500) NULL,
+        started_at DATETIME(6) NULL,
+        finished_at DATETIME(6) NULL,
+        UNIQUE KEY uk_ticket_step (ticket_id, attempt, step_key),
+        KEY idx_ticket_step_order (ticket_id, attempt, step_order),
+        CONSTRAINT fk_ticket_step FOREIGN KEY (ticket_id) REFERENCES service_tickets(id) ON DELETE RESTRICT
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='工单步骤及完成情况';
+
+CREATE TABLE IF NOT EXISTS service_ticket_events (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        ticket_id BIGINT UNSIGNED NOT NULL,
+        attempt INT UNSIGNED NOT NULL,
+        event_type VARCHAR(32) NOT NULL,
+        actor_id BIGINT UNSIGNED NULL,
+        actor_name VARCHAR(128) NOT NULL,
+        detail TEXT NULL,
+        payload JSON NULL,
+        created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+        KEY idx_ticket_event (ticket_id, id),
+        KEY idx_ticket_actor (actor_id, ticket_id),
+        CONSTRAINT fk_ticket_event FOREIGN KEY (ticket_id) REFERENCES service_tickets(id) ON DELETE RESTRICT,
+        CONSTRAINT fk_ticket_actor FOREIGN KEY (actor_id) REFERENCES users(id) ON DELETE SET NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='工单不可覆盖的操作记录';
+
+CREATE TABLE IF NOT EXISTS service_ticket_candidates (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        ticket_id BIGINT UNSIGNED NOT NULL,
+        attempt INT UNSIGNED NOT NULL,
+        source_host_id BIGINT UNSIGNED NOT NULL,
+        source_name VARCHAR(64) NOT NULL,
+        node_name VARCHAR(64) NOT NULL,
+        storage_name VARCHAR(128) NOT NULL,
+        template_id BIGINT UNSIGNED NOT NULL,
+        template_vmid INT UNSIGNED NOT NULL,
+        rank_no INT UNSIGNED NOT NULL,
+        collected_at VARCHAR(32) NOT NULL,
+        UNIQUE KEY uk_ticket_candidate (ticket_id, attempt, source_host_id, node_name, storage_name),
+        KEY idx_ticket_candidate_rank (ticket_id, attempt, rank_no),
+        CONSTRAINT fk_ticket_candidate FOREIGN KEY (ticket_id) REFERENCES service_tickets(id) ON DELETE RESTRICT
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='工单资源候选快照';
+
+CREATE TABLE IF NOT EXISTS service_ticket_reservations (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        ticket_id BIGINT UNSIGNED NOT NULL,
+        source_host_id BIGINT UNSIGNED NOT NULL,
+        vmid INT UNSIGNED NOT NULL,
+        ip VARCHAR(45) NOT NULL,
+        created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+        UNIQUE KEY uk_reservation_ticket (ticket_id),
+        UNIQUE KEY uk_reservation_ip (ip),
+        UNIQUE KEY uk_reservation_vmid (source_host_id, vmid),
+        CONSTRAINT fk_ticket_reservation FOREIGN KEY (ticket_id) REFERENCES service_tickets(id) ON DELETE RESTRICT
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='未释放的工单地址与虚拟机编号预留';
+
+CREATE TABLE IF NOT EXISTS service_ticket_assessments (
+        ticket_id BIGINT UNSIGNED PRIMARY KEY,
+        due_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+        runs INT UNSIGNED NOT NULL DEFAULT 0,
+        KEY idx_assessment_due (due_at, ticket_id),
+        CONSTRAINT fk_assessment_ticket FOREIGN KEY (ticket_id) REFERENCES service_tickets(id) ON DELETE RESTRICT
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='待评估工单、下次调度时间及领取次数';
+
+CREATE TABLE IF NOT EXISTS service_instance_templates (
+        revision INT UNSIGNED PRIMARY KEY,
+        system_disk VARCHAR(8) NOT NULL,
+        data_disk VARCHAR(8) NOT NULL,
+        disk_format ENUM('qcow2','raw') NOT NULL,
+        ssd BOOLEAN NOT NULL,
+        discard BOOLEAN NOT NULL,
+        iothread BOOLEAN NOT NULL,
+        dns VARCHAR(45) NOT NULL,
+        confirm_minutes SMALLINT UNSIGNED NOT NULL,
+        created_by VARCHAR(64) NOT NULL,
+        created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+        CONSTRAINT chk_instance_disks CHECK (system_disk <> data_disk),
+        CONSTRAINT chk_instance_timeout CHECK (confirm_minutes BETWEEN 1 AND 1440)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='虚拟机创建模板，按版本追加，最高版本生效';
+
+INSERT IGNORE INTO service_instance_templates
+        (revision,system_disk,data_disk,disk_format,ssd,discard,iothread,dns,confirm_minutes,created_by)
+        VALUES (1,'scsi0','scsi1','qcow2',1,1,1,'114.114.114.114',30,'系统');
+
+CREATE TABLE IF NOT EXISTS service_instance_runs (
+        ticket_id BIGINT UNSIGNED PRIMARY KEY,
+        template_revision INT UNSIGNED NOT NULL,
+        generation INT UNSIGNED NOT NULL DEFAULT 1 COMMENT '每次人工接续递增，保留全部历史步骤',
+        state ENUM('active','manual','delivered') NOT NULL,
+        step_key VARCHAR(24) NOT NULL,
+        due_at DATETIME(6) NULL COMMENT '下次领取时间，暂停或完成时为空',
+        claim_seq BIGINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '阻止过期任务回写',
+        unknown_since DATETIME(6) NULL COMMENT '连续无法确定结果的起点',
+        started_vm_at DATETIME(6) NULL,
+        verify_after DATETIME(6) NULL,
+        vm_id BIGINT UNSIGNED NULL,
+  archive_vm_id BIGINT UNSIGNED NULL,
+        instance_uuid VARCHAR(64) NULL,
+        source_node VARCHAR(64) NULL,
+        password_enc TEXT NULL COMMENT '交付前的加密口令，交付时转存台账',
+        approved_json JSON NOT NULL COMMENT '审批时目标、网络和执行参数快照，不含凭据',
+        created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+        updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+        delivered_at DATETIME(6) NULL,
+        KEY idx_instance_due (state,due_at,ticket_id),
+        UNIQUE KEY uk_instance_vm (vm_id),
+        CONSTRAINT fk_instance_ticket FOREIGN KEY (ticket_id) REFERENCES service_tickets(id) ON DELETE RESTRICT,
+        CONSTRAINT fk_instance_template FOREIGN KEY (template_revision) REFERENCES service_instance_templates(revision) ON DELETE RESTRICT,
+        CONSTRAINT fk_instance_vm FOREIGN KEY (vm_id) REFERENCES vms(id) ON DELETE SET NULL,
+  KEY idx_service_instance_runs_archive (archive_vm_id),
+  CONSTRAINT fk_service_instance_runs_archive FOREIGN KEY (archive_vm_id) REFERENCES vm_archive(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='每个已审批工单一条实例执行记录';
+
+CREATE TABLE IF NOT EXISTS service_instance_steps (
+        ticket_id BIGINT UNSIGNED NOT NULL,
+        generation INT UNSIGNED NOT NULL,
+        step_no TINYINT UNSIGNED NOT NULL,
+        step_key VARCHAR(24) NOT NULL,
+        label VARCHAR(48) NOT NULL,
+        state ENUM('pending','checking','submitting','running','confirming','done','skipped','failed','manual') NOT NULL,
+        upid VARCHAR(256) NULL COMMENT 'PVE 异步任务标识，含实际执行节点',
+        detail VARCHAR(500) NULL,
+        started_at DATETIME(6) NULL,
+        finished_at DATETIME(6) NULL,
+        PRIMARY KEY (ticket_id,generation,step_no),
+        UNIQUE KEY uk_instance_step (ticket_id,generation,step_key),
+        CONSTRAINT fk_instance_step_run FOREIGN KEY (ticket_id) REFERENCES service_instance_runs(ticket_id) ON DELETE RESTRICT
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='按执行轮次记录操作结果与任务标识';

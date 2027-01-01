@@ -211,8 +211,8 @@ def _name_taken(cur, name: str, exclude_id: int | None = None) -> None:
 
 
 def _vm_refs(cur, host_id: int, name: str) -> int:
-    """台账里有多少行绑在这个数据源上。同步写的是集群内的节点名（如 hexadb），
-    和这里的展示名（如 PVE-01）不是一回事，所以两条都要查，否则删掉数据源就断了证据链。"""
+    """台账里有多少行绑在这个数据源上。同步写的是集群内的节点名（如 node-01），
+    和这里的展示名（如 PVE-6）不是一回事，所以两条都要查，否则删掉数据源就断了证据链。"""
     cur.execute("SELECT COUNT(*) AS c FROM vms WHERE source_host_id = %s OR node = %s",
                 (host_id, name))
     return cur.fetchone()["c"]
@@ -487,7 +487,16 @@ def delete_host(host_id: int, admin: dict = Depends(_host_admin)):
                     status_code=409,
                     detail=f"「{row['name']}」还有 {refs} 条虚拟机台账记录，请先在台账处理归属",
                 )
-            cur.execute("DELETE FROM pve_hosts WHERE id=%s", (host_id,))
+            cur.execute("SELECT COUNT(*) AS n FROM system_templates WHERE source_host_id=%s", (host_id,))
+            template_refs = cur.fetchone()["n"]
+            if template_refs:
+                raise HTTPException(status_code=409, detail=f"「{row['name']}」还有 {template_refs} 条系统模板，请先删除或修改模板")
+            try:
+                cur.execute("DELETE FROM pve_hosts WHERE id=%s", (host_id,))
+            except IntegrityError as exc:
+                if exc.args and exc.args[0] == 1451:
+                    raise HTTPException(status_code=409, detail="该数据源仍被其他记录引用，请先处理关联记录") from None
+                raise
             # 删掉之后这行没了，`object_label` 是库里唯一留下它叫什么的地方
             _op(cur, admin, "delete", "数据源记录", host_id, row["name"],
                 STATUS_LABEL.get(row["status"], row["status"]), "已删除",

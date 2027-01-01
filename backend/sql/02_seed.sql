@@ -31,6 +31,16 @@ INSERT IGNORE INTO nav_menus (id, parent_id, menu_key, label, icon, route_path, 
   (601, 6, 'masterdata',    '用户管理',   'Users',           '/system/directory',         '团队清单、用户档案与录入责任人；成员由各团队负责人自助维护', 10),
   (602, 6, 'settings',      '系统设置',   'Settings',        '/system/settings',          '存活探测定时与到期提醒的可视化配置', 20);
 
+-- 服务管理按既有分组编号约定登记；排序独立于 ID，位于资产和数据源之间。
+INSERT IGNORE INTO nav_menus (id, parent_id, menu_key, label, sort_order)
+VALUES (7, NULL, 'services', '服务管理', 15);
+INSERT IGNORE INTO nav_menus (id, parent_id, menu_key, label, icon, route_path, desc_text, sort_order)
+SELECT 701, id, 'catalog', '服务目录', 'LayoutGrid', '/services/catalog', '选择所需服务，提交申请并跟踪资源交付', 10 FROM nav_menus WHERE menu_key = 'services' AND parent_id IS NULL;
+INSERT IGNORE INTO nav_menus (id, parent_id, menu_key, label, icon, route_path, desc_text, sort_order)
+SELECT 702, id, 'tickets', '工单中心', 'Tickets', '/services/tickets', '连接资产，自动化交付 · 让资产管理更高效', 20 FROM nav_menus WHERE menu_key = 'services' AND parent_id IS NULL;
+INSERT IGNORE INTO nav_menus (id, parent_id, menu_key, label, icon, route_path, desc_text, sort_order)
+SELECT 703, id, 'workflows', '流程配置', 'Workflow', '/services/workflows', '灵活配置工单审批与执行流程，满足不同业务场景需求', 30 FROM nav_menus WHERE menu_key = 'services' AND parent_id IS NULL;
+
 -- 系统设置默认值：只摆代码里真有读者的那几条，一条一读者，谁读写在括号里。
 -- 第八十四轮曾把前四条（连同 notify.email.* 两条）删净——那一轮删的是"页面摆着输入框、
 -- 代码里没人 SELECT"；第八十五轮按用户「做成真实的」重新补回来，读者换成了排程进程
@@ -49,3 +59,6 @@ INSERT IGNORE INTO system_settings (setting_key, value_json, description, update
   -- 邮件通道（第八十八轮）：只有开关进种子，且默认 false——这是一条会往平台外发东西的通道。
   -- 服务器/端口/发件人/凭证四条没有"默认值"这回事，人工没填就是没填（读侧给 None）。
   ('notify.email.enabled',        'false','邮件通知总开关', 'system');
+
+-- 服务流程配置：新库的默认流程与规则。
+INSERT IGNORE INTO service_workflow_config (id, config_json) VALUES (1, '{"workflows": [{"id": "create", "kind": "create", "name": "虚拟机创建流程", "description": "用户申请创建虚拟机，系统自动执行并完成资产登记", "note": "", "automatic": true, "status": "enabled", "approval": "single", "approvers": "系统管理员"}, {"id": "change", "kind": "change", "name": "虚拟机变更流程", "description": "审核虚拟机规格变更，调整配置并更新资产台账", "note": "", "automatic": false, "status": "draft", "approval": "single", "approvers": "系统管理员"}, {"id": "renew", "kind": "renew", "name": "虚拟机续期流程", "description": "审核虚拟机续期申请，更新资产到期日期", "note": "", "automatic": true, "status": "draft", "approval": "single", "approvers": "系统管理员"}, {"id": "recycle", "kind": "recycle", "name": "虚拟机回收流程", "description": "核实已停用的虚拟机，完成回收处置并记录结果", "note": "", "automatic": false, "status": "draft", "approval": "single", "approvers": "系统管理员"}, {"id": "address", "kind": "address", "name": "IP 地址申请流程", "description": "审核网络使用需求，分配可用 IP 地址并登记用途", "note": "", "automatic": true, "status": "draft", "approval": "single", "approvers": "系统管理员"}, {"id": "support", "kind": "support", "name": "运维支持流程", "description": "系统管理组受理运维需求，记录处理过程并反馈结果", "note": "", "automatic": false, "status": "draft", "approval": "single", "approvers": "系统管理员"}], "terms": [7, 30, 90, 180, 365], "timeout": 1}');
